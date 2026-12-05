@@ -497,7 +497,7 @@ impl<H: HostDb + Clone + 'static> CallExecutor<H> {
         };
         let tx = Recovered::new_unchecked(tx, Address::from(req.caller));
         let commit = !light && req.wants_commit();
-        let mut recorder = req.record_target().map(|t| CallRecorder { target: Address::from(t), calls: Vec::new() });
+        let mut recorder = req.record_target().map(|t| CallRecorder { target: Address::from(t), calls: Vec::new(), open: Vec::new() });
         let executed = match recorder.as_mut() {
             Some(r) => self.evm.transact_with_inspector(&tx, r),
             None => self.evm.transact(&tx),
@@ -551,6 +551,8 @@ fn finish(req: &CallRequest, mut blob: Vec<u8>) -> Vec<u8> {
 struct CallRecorder {
     target: Address,
     calls: Vec<Bytes>,
+    /// Per open call frame: the index of its recording, if it was recorded.
+    open: Vec<Option<usize>>,
 }
 
 impl evm2::Inspector<BaseEvmTypes> for CallRecorder {
@@ -567,9 +569,30 @@ impl evm2::Inspector<BaseEvmTypes> for CallRecorder {
         // which for CALLCODE and DELEGATECALL is the code address: revm's
         // `CallInputs::bytecode_address`.
         if message.call_target == self.target {
+            self.open.push(Some(self.calls.len()));
             self.calls.push(message.input.to_bytes(interp.memory()));
+        } else {
+            self.open.push(None);
         }
         None
+    }
+
+    /// evm2 announces a frame before its depth and value checks; revm's
+    /// recorder sees only frames that are entered. A frame refused by those
+    /// checks ends with `CallTooDeep` / `OutOfFunds` having run nothing, so
+    /// its recording (necessarily the last one) is withdrawn.
+    fn call_end(
+        &mut self,
+        _interp: &mut evm2::interpreter::Interpreter<'_, '_, BaseEvmTypes>,
+        _message: &evm2::interpreter::Message<BaseEvmTypes>,
+        result: &mut evm2::interpreter::MessageResult<BaseEvmTypes>,
+    ) {
+        use evm2::interpreter::InstrStop;
+        if let Some(Some(index)) = self.open.pop() {
+            if matches!(result.stop, InstrStop::CallTooDeep | InstrStop::OutOfFunds) {
+                self.calls.truncate(index);
+            }
+        }
     }
 }
 
