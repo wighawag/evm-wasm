@@ -1,0 +1,31 @@
+# SPIKE: alloy-rs/evm2 behind revm-wasm's exact wasm ABI (imports, exports,
+# request blob, outcome blob), so the published `revm-wasm` JS loader and
+# `webevm/revm`'s engine run it unchanged. Its own workspace because evm2
+# needs rustc >= 1.100 while the shipped crates pin 1.91.1.
+[package]
+name = "evm2-wasm-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[lib]
+name = "revm_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+evm2 = { version = "=1.0.0", default-features = false }
+alloy-consensus = { version = "2.7.0", default-features = false }
+alloy-eips = { version = "2.7.0", default-features = false }
+alloy-primitives = { version = "1.7.3", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+incremental = false
+
+[workspace]

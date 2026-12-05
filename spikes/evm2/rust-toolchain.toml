@@ -1,0 +1,5 @@
+[toolchain]
+# evm2 1.0.0 declares rust-version 1.100; no installed stable is that new yet.
+channel = "nightly-2026-11-25"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"
