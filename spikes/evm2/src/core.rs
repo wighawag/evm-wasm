@@ -497,8 +497,13 @@ impl<H: HostDb + Clone + 'static> CallExecutor<H> {
         };
         let tx = Recovered::new_unchecked(tx, Address::from(req.caller));
         let commit = !light && req.wants_commit();
-        let blob = match self.evm.transact(&tx) {
-            Err(e) => encode_validation_error(&format!("{e:?}")),
+        let mut recorder = req.record_target().map(|t| CallRecorder { target: Address::from(t), calls: Vec::new() });
+        let executed = match recorder.as_mut() {
+            Some(r) => self.evm.transact_with_inspector(&tx, r),
+            None => self.evm.transact(&tx),
+        };
+        let blob = match executed {
+            Err(e) => encode_validation_error(&revm_error_text(&e)),
             Ok(executed) => {
                 if light {
                     let mut out = Vec::with_capacity(64);
@@ -524,7 +529,11 @@ impl<H: HostDb + Clone + 'static> CallExecutor<H> {
                 }
             }
         };
-        finish(req, blob)
+        let mut blob = blob;
+        if let Some(r) = recorder {
+            encode_recorded_calls(&mut blob, &r.calls);
+        }
+        blob
     }
 }
 
@@ -533,6 +542,78 @@ fn finish(req: &CallRequest, mut blob: Vec<u8>) -> Vec<u8> {
         encode_recorded_calls(&mut blob, &[]);
     }
     blob
+}
+
+/// revm-wasm's call recorder (its ADR 0007), as an evm2 inspector: the input
+/// of every call frame whose CODE address is the target, in entry order,
+/// surviving reverts. Installed only for a request that asks, so the ordinary
+/// path runs uninspected.
+struct CallRecorder {
+    target: Address,
+    calls: Vec<Bytes>,
+}
+
+impl evm2::Inspector<BaseEvmTypes> for CallRecorder {
+    fn inspector_config(&self) -> evm2::InspectorConfig {
+        evm2::InspectorConfig::without_steps()
+    }
+
+    fn call(
+        &mut self,
+        interp: &mut evm2::interpreter::Interpreter<'_, '_, BaseEvmTypes>,
+        message: &mut evm2::interpreter::Message<BaseEvmTypes>,
+    ) -> Option<evm2::interpreter::MessageResult<BaseEvmTypes>> {
+        // `call_target` is the requested callee before EIP-7702 resolution,
+        // which for CALLCODE and DELEGATECALL is the code address: revm's
+        // `CallInputs::bytecode_address`.
+        if message.call_target == self.target {
+            self.calls.push(message.input.to_bytes(interp.memory()));
+        }
+        None
+    }
+}
+
+/// evm2's rejection, worded as revm-wasm has always worded it
+/// (`Transaction(<revm InvalidTransaction variant>)`), so consumers that quote
+/// or match revm's vocabulary (webevm/revm, its tests) see no difference.
+/// Anything without a revm counterpart keeps evm2's own Debug text.
+fn revm_error_text(e: &evm2::registry::HandlerError) -> String {
+    use evm2::registry::HandlerError as H;
+    let t = |s: String| format!("Transaction({s})");
+    match e {
+        H::InvalidNonce { expected, got } if got > expected => {
+            t(format!("NonceTooHigh {{ tx: {got}, state: {expected} }}"))
+        }
+        H::InvalidNonce { expected, got } => t(format!("NonceTooLow {{ tx: {got}, state: {expected} }}")),
+        H::InvalidChainId { .. } => t("InvalidChainId".into()),
+        H::MissingChainId => t("MissingChainId".into()),
+        H::IntrinsicGasTooLow { required, got } => t(format!(
+            "CallGasCostMoreThanGasLimit {{ initial_gas: {required}, gas_limit: {got} }}"
+        )),
+        H::GasLimitBelowFloor { required, got } => {
+            t(format!("GasFloorMoreThanGasLimit {{ gas_floor: {required}, gas_limit: {got} }}"))
+        }
+        H::InsufficientFunds { fee, balance } => {
+            t(format!("LackOfFundForMaxFee {{ fee: {fee}, balance: {balance} }}"))
+        }
+        H::RejectCallerWithCode => t("RejectCallerWithCode".into()),
+        H::NonceOverflow => t("NonceOverflowInTransaction".into()),
+        H::GasLimitMoreThanBlock { .. } => t("CallerGasLimitMoreThanBlock".into()),
+        H::TxGasLimitGreaterThanCap { gas_limit, cap } => {
+            t(format!("TxGasLimitGreaterThanCap {{ gas_limit: {gas_limit}, cap: {cap} }}"))
+        }
+        H::CreateInitCodeSizeLimit { .. } => t("CreateInitCodeSizeLimit".into()),
+        H::FeeCapLessThanBaseFee { .. } => t("GasPriceLessThanBasefee".into()),
+        H::EmptyAuthorizationList => t("EmptyAuthorizationList".into()),
+        H::BlobFeeCapLessThanBlobBaseFee { max_fee_per_blob_gas, blob_base_fee } => t(format!(
+            "BlobGasPriceGreaterThanMax {{ block_blob_gas_price: {blob_base_fee}, tx_max_fee_per_blob_gas: {max_fee_per_blob_gas} }}"
+        )),
+        H::EmptyBlobs => t("EmptyBlobs".into()),
+        H::TooManyBlobs { have, max } => t(format!("TooManyBlobs {{ max: {max}, have: {have} }}")),
+        H::BlobVersionNotSupported => t("BlobVersionNotSupported".into()),
+        H::PriorityFeeGreaterThanMaxFee => t("PriorityFeeGreaterThanMaxFee".into()),
+        other => format!("{other:?}"),
+    }
 }
 
 fn packed_info(info: Option<&AccountInfo>) -> [u8; 72] {
@@ -654,7 +735,8 @@ fn encode_outcome<'a>(
         out.extend_from_slice(bloom.as_slice());
     }
 
-    let mut accounts: Vec<_> = changes.filter(|c| c.touched || c.is_changed()).collect();
+    // revm lists every account the transaction LOADED, touched or not.
+    let mut accounts: Vec<_> = changes.collect();
     accounts.sort_by_key(|c| c.address);
     out.extend_from_slice(&(accounts.len() as u32).to_le_bytes());
     for c in accounts {
@@ -677,7 +759,7 @@ fn encode_outcome<'a>(
             fl |= 16;
         }
         out.push(fl);
-        out.extend_from_slice(&packed_info(c.current));
+        out.extend_from_slice(&outcome_info(&c));
         if let Some((_, code)) = c.code {
             let bytes = code.original_byte_slice();
             out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
@@ -696,6 +778,27 @@ fn encode_outcome<'a>(
     out.extend_from_slice(&blob_gas_used.to_le_bytes());
     out.extend_from_slice(&blob_gas_price.to_be_bytes());
     out
+}
+
+/// The info revm reports for an account. For one evm2 reports as gone, revm
+/// still reports its last state, which evm2 does not keep: a deleted account
+/// is either EIP-161 empty (all zero) or SELFDESTRUCTed with its balance
+/// already moved out. Its nonce is the one before execution, or 1 for an
+/// account created in this transaction (EIP-161 starts contracts at 1), and
+/// its code is gone. A host must remove a deleted account, so these fields
+/// carry no meaning; matching revm only keeps the blob byte-identical.
+fn outcome_info(c: &evm2::evm::AccountChanges<'_>) -> [u8; 72] {
+    if let Some(current) = c.current {
+        return packed_info(Some(current));
+    }
+    let nonce = match c.original {
+        Some(o) if !c.created => o.nonce,
+        _ if c.created => 1,
+        _ => 0,
+    };
+    let mut packed = packed_info(None);
+    packed[32..40].copy_from_slice(&nonce.to_le_bytes());
+    packed
 }
 
 /// Same recovery the `0x01` precompile runs (evm2's `Crypto`).

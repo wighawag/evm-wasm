@@ -1,11 +1,21 @@
+import {copyFileSync, mkdtempSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {test, expect} from '@playwright/test';
 import {mountHarness} from 'playwright-browser-harness';
-import {dirname, resolve} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cut = resolve(here, 'cut.ts');
-const wasm = resolve(here, '..', '..', 'wasm', 'revm.wasm');
+// SPIKE (spike/evm2): REVM_WASM_PATH serves another artifact with the same ABI.
+// Assets are served under their basename, and the page fetches `revm.wasm`.
+const wasm = process.env.REVM_WASM_PATH
+	? (() => {
+			const dir = mkdtempSync(join(tmpdir(), 'revm-wasm-alt-'));
+			copyFileSync(process.env.REVM_WASM_PATH, join(dir, 'revm.wasm'));
+			return join(dir, 'revm.wasm');
+		})()
+	: resolve(here, '..', '..', 'wasm', 'revm.wasm');
 
 /**
  * The browser half of the suite.

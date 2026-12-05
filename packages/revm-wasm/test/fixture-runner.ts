@@ -22,7 +22,10 @@ import {fixtureBlockHash, runGroups, type FixtureGroup} from './corpus.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const FIXTURE_DIR = join(here, '..', 'fixtures');
-export const WASM_PATH = join(here, '..', 'wasm', 'revm.wasm');
+// SPIKE (spike/evm2): REVM_WASM_PATH runs the whole suite against another
+// artifact speaking the same ABI, e.g. spikes/evm2/out/evm2.wasm.
+export const WASM_PATH =
+	process.env.REVM_WASM_PATH ?? join(here, '..', 'wasm', 'revm.wasm');
 
 export const wasmBytes = (): Uint8Array =>
 	new Uint8Array(readFileSync(WASM_PATH));

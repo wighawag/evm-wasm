@@ -16,7 +16,7 @@ import {createRevmSync} from '../src/instance.js';
 import {decodeOutcome} from '../src/outcome.js';
 import {encodeRequest, Flags} from '../src/request.js';
 import {buildStore, callToOptions, tohex} from './corpus.js';
-import {FIXTURE_DIR, loadFixture, wasmBytes} from './fixture-runner.js';
+import {FIXTURE_DIR, loadFixture} from './fixture-runner.js';
 
 const EVM2_PATH =
 	process.env.EVM2_WASM ?? join(FIXTURE_DIR, '..', '..', '..', 'spikes', 'evm2', 'out', 'evm2.wasm');
@@ -97,12 +97,13 @@ function run(wasm: Uint8Array, name: string) {
 }
 
 describe.skipIf(!existsSync(EVM2_PATH))('evm2 artifact vs shipped revm artifact', () => {
-	const revm = wasmBytes();
+	// Read directly: REVM_WASM_PATH may point wasmBytes() at evm2 itself.
+	const revm = new Uint8Array(readFileSync(join(FIXTURE_DIR, '..', 'wasm', 'revm.wasm')));
 	const evm2 = new Uint8Array(readFileSync(EVM2_PATH));
 	it('really is two different engines', () => {
-		const info = (w: Uint8Array) => createRevmSync({wasm: w, state: buildStore({accounts: {}} as never)}).revmRevision;
-		expect(info(evm2)).toBe('spike-evm2');
-		expect(info(revm)).not.toBe('spike-evm2');
+		const info = (w: Uint8Array) => createRevmSync({wasm: w, state: buildStore({accounts: {}} as never)}).info.build;
+		expect(info(evm2)).toMatch(/\+engine=evm2$/);
+		expect(info(revm)).not.toMatch(/evm2/);
 	});
 	for (const name of FIXTURES) {
 		it(name, () => {

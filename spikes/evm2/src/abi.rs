@@ -346,11 +346,14 @@ pub extern "C" fn revm_wasm_outcome_format_version() -> u32 {
 /// was running.
 static INFO: &str = concat!(
     "{\"revm\":\"",
-    "evm2-1.0.0",
+    // evm2's version and exact release commit (crates.io trusted publishing
+    // record for evm2 1.0.0), in the fields revm-wasm reports revm's in. The
+    // `build` string says which engine this is.
+    "1.0.0",
     "\",\"revmRev\":\"",
-    "spike-evm2",
+    "6ebb43443d0c93853dd94d1b9cfd6a5ee6a97e69",
     "\",\"build\":\"",
-    "evm2+precompiles-all+relaxed-validation+opt3",
+    "precompiles=all+relaxed-validation+engine=evm2",
     "\"}"
 );
 
