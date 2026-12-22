@@ -115,7 +115,7 @@ function copyRight(
 	if (src === undefined || src.length === 0) return;
 	if (src.length > width)
 		throw new Error(
-			`revm-wasm: value is ${src.length} bytes, expected at most ${width}`,
+			`evm-wasm-loader: value is ${src.length} bytes, expected at most ${width}`,
 		);
 	out.set(src, offset + width - src.length);
 }
@@ -229,7 +229,8 @@ function encodeExtras(o: ExecuteOptions, block: BlockEnv): Uint8Array {
 		copyRight(out, p, 32, prevRandao);
 		p += 32;
 	}
-	if (p !== size) throw new Error('revm-wasm: extras encoder length mismatch');
+	if (p !== size)
+		throw new Error('evm-wasm-loader: extras encoder length mismatch');
 	return out;
 }
 
@@ -255,7 +256,7 @@ export function encodeRequest(
 	// artifact that predates it ignores both the bit and the trailing bytes.
 	const record = flags & Flags.RECORD_CALLS ? 20 : 0;
 	if (record && o.recordCallsTo === undefined)
-		throw new Error('revm-wasm: RECORD_CALLS set without recordCallsTo');
+		throw new Error('evm-wasm-loader: RECORD_CALLS set without recordCallsTo');
 
 	const out = new Uint8Array(
 		REQ_HEAD + 4 + data.length + 4 + extras.length + record,

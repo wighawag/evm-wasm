@@ -6,12 +6,12 @@
 	"author": "wighawag",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/wighawag/revm-wasm.git",
+		"url": "git+https://github.com/wighawag/evm-wasm.git",
 		"directory": "packages/revm-wasm"
 	},
-	"homepage": "https://github.com/wighawag/revm-wasm#readme",
+	"homepage": "https://github.com/wighawag/evm-wasm#readme",
 	"bugs": {
-		"url": "https://github.com/wighawag/revm-wasm/issues"
+		"url": "https://github.com/wighawag/evm-wasm/issues"
 	},
 	"publishConfig": {
 		"access": "public"
@@ -41,7 +41,9 @@
 		"ethereum",
 		"webassembly"
 	],
-	"dependencies": {},
+	"dependencies": {
+		"evm-wasm-loader": "workspace:^"
+	},
 	"devDependencies": {
 		"@noble/hashes": "^2.0.0",
 		"@playwright/test": "^1.50.0",

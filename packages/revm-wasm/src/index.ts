@@ -11,26 +11,25 @@
  */
 
 export {createRevm, createRevmSync, Revm} from './instance.js';
-export type {
-	BuildInfo,
-	CreateOptions,
-	RecoverSignerOptions,
-	WasmSource,
-} from './instance.js';
+export type {BuildInfo, CreateOptions} from './instance.js';
 
-export {MemoryStore, KECCAK_EMPTY} from './memory-store.js';
-export type {MemoryStoreOptions} from './memory-store.js';
+// Everything that is not revm-specific is evm-wasm-loader's, re-exported so that
+// a consumer of this package imports from this package only (ADR 0008).
+export type {RecoverSignerOptions, WasmSource} from 'evm-wasm-loader';
 
-export {storeToHostFunctions} from './host.js';
-export type {HostFunctions, MemoryProvider, StateStore} from './host.js';
+export {MemoryStore, KECCAK_EMPTY} from 'evm-wasm-loader';
+export type {MemoryStoreOptions} from 'evm-wasm-loader';
 
-export {Spec} from './spec.js';
-export type {SpecInput, SpecName} from './spec.js';
+export {storeToHostFunctions} from 'evm-wasm-loader';
+export type {HostFunctions, MemoryProvider, StateStore} from 'evm-wasm-loader';
 
-export {decodeOutcome, OUTCOME_FORMAT_VERSION} from './outcome.js';
-export type {DecodeOptions} from './outcome.js';
-export {encodeRequest, Flags, SIMULATION_FLAGS} from './request.js';
-export type {RequestDefaults} from './request.js';
+export {Spec} from 'evm-wasm-loader';
+export type {SpecInput, SpecName} from 'evm-wasm-loader';
+
+export {decodeOutcome, OUTCOME_FORMAT_VERSION} from 'evm-wasm-loader';
+export type {DecodeOptions} from 'evm-wasm-loader';
+export {encodeRequest, Flags, SIMULATION_FLAGS} from 'evm-wasm-loader';
+export type {RequestDefaults} from 'evm-wasm-loader';
 
 export type {
 	AccessListEntry,
@@ -44,4 +43,4 @@ export type {
 	ExecutionStatus,
 	Log,
 	Outcome,
-} from './types.js';
+} from 'evm-wasm-loader';

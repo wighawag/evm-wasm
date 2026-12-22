@@ -8,4 +8,6 @@ node_modules/
 
 # Rust sources and the build output are not prettier's business.
 crates/
+crates-evm2/
 packages/revm-wasm/wasm/
+packages/evm2-wasm/wasm/

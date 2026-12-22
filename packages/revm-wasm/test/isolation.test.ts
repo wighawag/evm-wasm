@@ -1,8 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {keccak_256} from '@noble/hashes/sha3.js';
 
-import {createRevmSync} from '../src/instance.js';
-import {MemoryStore, KECCAK_EMPTY} from '../src/memory-store.js';
+import {createRevmSync} from 'engine-under-test';
+import {MemoryStore, KECCAK_EMPTY} from 'evm-wasm-loader';
 import {tohex, unhex, wasmBytes} from './fixture-runner.js';
 
 const addr = (hex: string): Uint8Array => {

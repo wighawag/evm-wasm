@@ -1,0 +1,41 @@
+# evm2 behind the same wasm ABI as `crates/` (revm): same imports, exports,
+# request blob and outcome blob, so `evm-wasm-loader` drives either one. See
+# docs/adr/0008-evm2-wasm-and-a-shared-loader.md.
+#
+# Its own workspace, not a member of `crates/`: evm2 needs rustc >= 1.100 and
+# revm.wasm is pinned to 1.91.1.
+[package]
+name = "evm2-wasm-abi"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "alloy-rs/evm2 behind revm-wasm's raw wasm ABI."
+
+[lib]
+name = "evm2_wasm"
+crate-type = ["cdylib"]
+
+[dependencies]
+# Pinned by exact version, and by checksum in Cargo.lock. Bumping it means
+# updating the revision in build.rs too, which fails the build otherwise.
+#
+# `default-features = false` is load-bearing. The defaults are C and assembly
+# backends that do not build for wasm32, and evm2's `std` feature pulls in a
+# getrandom that adds wasm-bindgen imports to the artifact.
+evm2 = { version = "=1.0.0", default-features = false }
+alloy-consensus = { version = "2.7.0", default-features = false }
+alloy-eips = { version = "2.7.0", default-features = false }
+alloy-primitives = { version = "1.7.3", default-features = false }
+
+# The same profile as `crates/` (ADR 0001).
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+incremental = false
+
+[workspace]

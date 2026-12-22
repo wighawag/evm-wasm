@@ -14,7 +14,7 @@
  * Not a vitest test: it is a measurement, and a threshold on it would be a
  * flaky test that fails on a loaded machine rather than a useful signal.
  */
-import {MemoryStore} from '../src/memory-store.js';
+import {MemoryStore} from 'evm-wasm-loader';
 
 const HEX = new Array<string>(256);
 for (let i = 0; i < 256; i++) HEX[i] = i.toString(16).padStart(2, '0');

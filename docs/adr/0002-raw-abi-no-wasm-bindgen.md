@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-07-31
-- Applies to: `crates/wasm/src/lib.rs`, `packages/revm-wasm/src/instance.ts`
+- Applies to: `crates/wasm/src/lib.rs`, `crates-evm2/src/abi.rs`, `packages/evm-wasm-loader/src/instance.ts`
 
 ## Context
 

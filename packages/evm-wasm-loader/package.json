@@ -1,0 +1,50 @@
+{
+	"name": "evm-wasm-loader",
+	"version": "0.0.0",
+	"description": "The typed JavaScript API shared by revm-wasm and evm2-wasm: loads an EVM compiled to WebAssembly. Contains no EVM itself.",
+	"license": "MIT",
+	"author": "wighawag",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/wighawag/evm-wasm.git",
+		"directory": "packages/evm-wasm-loader"
+	},
+	"homepage": "https://github.com/wighawag/evm-wasm#readme",
+	"bugs": {
+		"url": "https://github.com/wighawag/evm-wasm/issues"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"dist",
+		"src"
+	],
+	"keywords": [
+		"evm",
+		"wasm",
+		"ethereum",
+		"webassembly"
+	],
+	"dependencies": {},
+	"devDependencies": {
+		"@types/node": "^25.2.0",
+		"as-soon": "^0.1.5",
+		"typescript": "^5.3.3",
+		"vitest": "^4.0.18"
+	},
+	"scripts": {
+		"build": "tsc",
+		"dev": "as-soon -w src pnpm build",
+		"test": "vitest run",
+		"test:watch": "vitest"
+	}
+}

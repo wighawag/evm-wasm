@@ -15,8 +15,8 @@ import type {
 import {captureEnv} from 'playwright-browser-harness/contract';
 import {keccak_256} from '@noble/hashes/sha3.js';
 
-import {createRevm, createRevmSync} from '../../src/instance.js';
-import {MemoryStore, KECCAK_EMPTY} from '../../src/memory-store.js';
+import {createRevm, createRevmSync, WASM_FILE} from 'engine-under-test';
+import {MemoryStore, KECCAK_EMPTY} from 'evm-wasm-loader';
 import {
 	buildStore,
 	callToOptions,
@@ -64,16 +64,19 @@ const CORPUS: [string, FixtureGroup[], {name: string; outcome: string}[]][] = [
 	['commit', asGroups(commit), expectedCommit],
 ];
 
+const wasmHref = () =>
+	new URL(WASM_FILE.slice(WASM_FILE.lastIndexOf('/') + 1), location.href);
+
 const cut: CodeUnderTest = {
-	name: 'revm-wasm',
+	name: WASM_FILE.slice(0, WASM_FILE.indexOf('/')),
 	async run(): Promise<RunResult> {
 		const errors: string[] = [];
 		const timings: {label: string; ms: number}[] = [];
 
-		// The documented browser path: fetch the .wasm by URL. `revm.wasm` is
+		// The documented browser path: fetch the .wasm by URL. The artifact is
 		// copied next to the bundle by the harness's `assets` option.
 		const t0 = performance.now();
-		const evm = await createRevm({wasm: new URL('./revm.wasm', location.href)});
+		const evm = await createRevm({wasm: wasmHref()});
 		timings.push({
 			label: 'createRevm (fetch + compile + instantiate)',
 			ms: performance.now() - t0,
@@ -82,7 +85,7 @@ const cut: CodeUnderTest = {
 		// Bytes, so the byte path is exercised too, and so the corpus below can
 		// build fresh instances synchronously.
 		const wasmBytes = new Uint8Array(
-			await (await fetch(new URL('./revm.wasm', location.href))).arrayBuffer(),
+			await (await fetch(wasmHref())).arrayBuffer(),
 		);
 		const module = await WebAssembly.compile(wasmBytes);
 
@@ -181,8 +184,9 @@ const cut: CodeUnderTest = {
 				recovered,
 				rejected,
 				mismatches: errors.length,
-				revm: evm.revmVersion,
-				revmRev: evm.revmRevision,
+				engine: evm.engine,
+				engineVersion: evm.engineVersion,
+				engineRevision: evm.engineRevision,
 				outcomeFormatVersion: evm.outcomeFormatVersion,
 				abiVersion: evm.abiVersion,
 				build: evm.info.build,

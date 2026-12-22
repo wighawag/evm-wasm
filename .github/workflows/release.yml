@@ -15,6 +15,10 @@ name: release
 # every release (starting from the first 0.1.0 bump) goes through this tokenless
 # OIDC flow automatically.
 #
+# `evm-wasm-loader` and `evm2-wasm` need the same one-off step before their first
+# release: publish 0.0.0 by hand, then register this workflow as the trusted
+# publisher on each. Trusted publishing cannot create a package.
+#
 # NOTE for this package specifically: there is NO Rust anywhere in this job, on
 # purpose. The `.wasm` is committed (docs/adr/0003-commit-the-wasm.md), so
 # `prepublishOnly` is format:check + build + test and cannot fail for a
