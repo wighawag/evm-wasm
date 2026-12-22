@@ -19,7 +19,7 @@ evm.engine; // 'evm2'
 evm.engineVersion; // '1.0.0'
 ```
 
-The API is the one [`revm-wasm`](https://github.com/wighawag/revm-wasm#readme) has, with `createEvm2` and `createEvm2Sync` in place of `createRevm` and `createRevmSync`. Its README documents every option, how to bring your own state, and how to load the wasm. The exceptions are `revmVersion` and `revmRevision`, which this package does not have: read `engineVersion` and `engineRevision`.
+The API is the one [`revm-wasm`](https://github.com/wighawag/evm-wasm#readme) has, with `createEvm2` and `createEvm2Sync` in place of `createRevm` and `createRevmSync`. Its README documents every option, how to bring your own state, and how to load the wasm. The exceptions are `revmVersion` and `revmRevision`, which this package does not have: read `engineVersion` and `engineRevision`.
 
 ## evm2 or revm?
 
