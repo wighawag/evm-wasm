@@ -9,14 +9,14 @@
  */
 import {keccak_256} from '@noble/hashes/sha3.js';
 
-import {createRevmSync} from '../src/instance.js';
-import {MemoryStore, KECCAK_EMPTY} from '../src/memory-store.js';
-import {encodeRequest, Flags} from '../src/request.js';
+import {createRevmSync} from 'engine-under-test';
+import {MemoryStore, KECCAK_EMPTY} from 'evm-wasm-loader';
+import {encodeRequest, Flags} from 'evm-wasm-loader';
 import type {
 	AccessListEntry,
 	Authorization,
 	ExecuteOptions,
-} from '../src/types.js';
+} from 'evm-wasm-loader';
 
 export function unhex(s: string | undefined | null): Uint8Array {
 	if (!s) return new Uint8Array(0);

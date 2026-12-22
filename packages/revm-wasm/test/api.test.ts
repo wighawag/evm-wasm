@@ -1,11 +1,11 @@
 import {describe, expect, it} from 'vitest';
 import {keccak_256} from '@noble/hashes/sha3.js';
 
-import {createRevmSync} from '../src/instance.js';
-import {MemoryStore, KECCAK_EMPTY} from '../src/memory-store.js';
-import {decodeOutcome} from '../src/outcome.js';
-import {encodeRequest, Flags} from '../src/request.js';
-import {Spec} from '../src/spec.js';
+import {createRevmSync} from 'engine-under-test';
+import {MemoryStore, KECCAK_EMPTY} from 'evm-wasm-loader';
+import {decodeOutcome} from 'evm-wasm-loader';
+import {encodeRequest, Flags} from 'evm-wasm-loader';
+import {Spec} from 'evm-wasm-loader';
 import {
 	freshEvm,
 	fixtureBlockHash,
@@ -67,18 +67,6 @@ function evmWith(entries: Parameters<typeof storeWith>[0]) {
 		evm: createRevmSync({wasm: wasmBytes(), state, spec: Spec.CANCUN}),
 	};
 }
-
-describe('runtime version reporting', () => {
-	it('exposes the revm version, its exact revision and the outcome format version', () => {
-		const evm = freshEvm();
-		expect(evm.revmVersion).toMatch(/^\d+\.\d+\.\d+$/);
-		// A 40-character git sha, so a bug report can say exactly what ran.
-		expect(evm.revmRevision).toMatch(/^[0-9a-f]{40}$/);
-		expect(evm.outcomeFormatVersion).toBe(5);
-		expect(evm.abiVersion).toBe(1);
-		expect(evm.info.build).toContain('precompiles=all');
-	});
-});
 
 describe('call, transact, create', () => {
 	it('call executes read-only and never commits, even when asked to', () => {

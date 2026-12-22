@@ -1,0 +1,41 @@
+evm2-wasm
+=========
+
+An UNOFFICIAL WebAssembly binding for evm2. Not affiliated with, endorsed by, or
+maintained by the evm2 project.
+
+The published `evm2.wasm` artifact contains compiled code from evm2 and its
+dependency tree. evm2 is not vendored or forked in this repository; it is a
+pinned crates.io dependency and is compiled unmodified.
+
+
+evm2
+----
+
+By the alloy-rs contributors.
+Licensed under either of the MIT License or the Apache License 2.0, at your
+option. This package uses it under the MIT License.
+
+    https://github.com/alloy-rs/evm2
+
+Pinned version: 1.0.0 (revision 6ebb43443d0c93853dd94d1b9cfd6a5ee6a97e69)
+
+Substantially all of the EVM behaviour this package exposes is evm2's work. This
+package contributes a build configuration, a host database adapter, a binary
+outcome encoding and a typed JavaScript API.
+
+
+Other components compiled into the artifact
+-------------------------------------------
+
+The artifact statically links pure-Rust dependencies, each under its own
+permissive licence (MIT and/or Apache-2.0 for most), including:
+
+    k256, p256, elliptic-curve, ecdsa, sha2, sha3, ripemd
+    aurora-engine-modexp
+    ark-bn254, ark-bls12-381, ark-ec, ark-ff, ark-poly
+    alloy-primitives, alloy-consensus and the alloy EIP crates
+
+Run `cargo tree` in `crates-evm2/` for the complete, exact dependency set, and
+`cargo about` or an equivalent tool if you need a full licence manifest for
+compliance purposes.

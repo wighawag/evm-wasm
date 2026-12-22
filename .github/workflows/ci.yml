@@ -42,12 +42,25 @@ jobs:
   # Rebuilds the wasm from source on the PINNED toolchain and checks that the
   # rebuilt artifact still passes the behavioural corpus.
   #
+  # One leg per engine, because the two are pinned to different toolchains
+  # (docs/adr/0008-evm2-wasm-and-a-shared-loader.md).
+  #
   # It deliberately does NOT compare bytes with the committed artifact. Three
   # builds of identical source on one machine produced 420,025 / 420,027 /
   # 420,029 bytes gzipped, and a rustc or binaryen bump moves far more than
   # that. Byte identity is a test that fails for the wrong reason. See ADR 0005.
   wasm-rebuild:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: revm
+            toolchain: '1.91.1'
+            workspace: crates
+          - engine: evm2
+            toolchain: '1.100.1'
+            workspace: crates-evm2
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -57,11 +70,11 @@ jobs:
           cache: pnpm
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: '1.91.1'
+          toolchain: ${{ matrix.toolchain }}
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: crates
+          workspaces: ${{ matrix.workspace }}
       - name: Install binaryen 131
         run: |
           curl -sSL https://github.com/WebAssembly/binaryen/releases/download/version_131/binaryen-version_131-x86_64-linux.tar.gz \
@@ -69,10 +82,10 @@ jobs:
           echo "/tmp/binaryen-version_131/bin" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - run: wasm-opt --version
-      - run: pnpm build:wasm
+      - run: pnpm build:wasm --engine ${{ matrix.engine }}
       - name: The rebuilt artifact must still match native revm
         run: pnpm test
       - name: Report the size delta against the committed artifact
         run: |
-          git diff --stat -- packages/revm-wasm/wasm/revm.wasm || true
+          git diff --stat -- packages/${{ matrix.engine }}-wasm/wasm/${{ matrix.engine }}.wasm || true
           node scripts/measure-size.mjs

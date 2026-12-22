@@ -1,13 +1,13 @@
 import {describe, expect, it} from 'vitest';
 import {keccak_256} from '@noble/hashes/sha3.js';
 
-import {createRevmSync, Revm} from '../src/instance.js';
-import {storeToHostFunctions} from '../src/host.js';
-import {MemoryStore, KECCAK_EMPTY} from '../src/memory-store.js';
-import {decodeOutcome} from '../src/outcome.js';
-import {encodeRequest, Flags} from '../src/request.js';
-import {Spec} from '../src/spec.js';
-import type {ExecuteOptions, Outcome} from '../src/types.js';
+import {createRevmSync, Revm} from 'engine-under-test';
+import {storeToHostFunctions} from 'evm-wasm-loader';
+import {MemoryStore, KECCAK_EMPTY} from 'evm-wasm-loader';
+import {decodeOutcome} from 'evm-wasm-loader';
+import {encodeRequest, Flags} from 'evm-wasm-loader';
+import {Spec} from 'evm-wasm-loader';
+import type {ExecuteOptions, Outcome} from 'evm-wasm-loader';
 import {fixtureBlockHash, tohex, unhex, wasmBytes} from './fixture-runner.js';
 
 // The recorder (ADR 0007): input bytes of every call frame running one

@@ -1,0 +1,7 @@
+{
+  "measuredAt": "2026-12-22T13:17:35.247Z",
+  "artifact": "packages/evm2-wasm/wasm/evm2.wasm",
+  "raw": 1438973,
+  "gzip": 466725,
+  "brotli": 331069
+}

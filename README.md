@@ -6,6 +6,18 @@
 >
 > **It is deliberately not a general-purpose binding.** The build configuration is fixed (every precompile, `opt-level = 3`, and [neither half is negotiable](docs/adr/0001-all-precompiles-opt-level-3.md)). The host interface has one shape. It ships **no custom precompiles** and **no inspector**: the one observation it offers is `recordCallsTo`, a recorder of call inputs to one address. If you want a configurable revm binding, this is the wrong package and you should build against revm directly.
 
+## Packages
+
+This repository publishes three packages:
+
+| package | what it is |
+| --- | --- |
+| `revm-wasm` | revm. What the rest of this README describes. |
+| [`evm2-wasm`](packages/evm2-wasm/README.md) | [evm2](https://github.com/alloy-rs/evm2), the revm authors' rewrite of revm, with the same API and the same test suite |
+| [`evm-wasm-loader`](packages/evm-wasm-loader/README.md) | the JavaScript both of them use. It contains no EVM, and you rarely need to install it yourself |
+
+The two engines are interchangeable: same options, same outcomes, same gas on everything tested here. `revm-wasm` is the default choice. See [ADR 0008](docs/adr/0008-evm2-wasm-and-a-shared-loader.md) for why evm2 is a separate package.
+
 ## What you get
 
 - One prebuilt `.wasm` (420 KB gzipped) in the published tarball. No Rust, ever, in your project or your CI.
@@ -97,6 +109,7 @@ const signer = evm.recoverSigner({hash, v: 28, r, s});
 // What is actually running, for a bug report.
 evm.revmVersion; // '42.0.1'
 evm.revmRevision; // '640eafa91beae73bafb7776845d53133f603048f'
+evm.engine; // 'revm' ('evm2' on evm2-wasm; engineVersion and engineRevision go with it)
 evm.outcomeFormatVersion; // 5
 evm.abiVersion; // 1
 ```
@@ -213,6 +226,7 @@ Per-call overhead is about 3 microseconds for an empty call with a persistent in
 - [ADR 0004: what v1 deliberately leaves open, and the rules for adding it](docs/adr/0004-what-v1-leaves-open.md)
 - [ADR 0005: pin revm, rustc and wasm-opt; accept behaviourally, not byte for byte](docs/adr/0005-pinned-toolchain.md)
 - [ADR 0006: expose revm's validation switches, off by default, never committed](docs/adr/0006-simulation-switches.md)
+- [ADR 0008: evm2 ships as `evm2-wasm`, on a shared loader](docs/adr/0008-evm2-wasm-and-a-shared-loader.md)
 - [The wire formats](docs/outcome-format.md) — you should not need this, and it is here anyway
 
 ## Development
@@ -234,6 +248,7 @@ rustup target add wasm32-unknown-unknown --toolchain 1.91.1
 # plus wasm-opt (binaryen) 131 on PATH
 
 pnpm build:wasm          # -> packages/revm-wasm/wasm/revm.wasm
+pnpm build:wasm:evm2     # -> packages/evm2-wasm/wasm/evm2.wasm (needs rustc 1.100.1 instead)
 pnpm measure:size
 pnpm measure:tracer      # prices a future capability; see ADR 0004
 ```

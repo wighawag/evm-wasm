@@ -232,14 +232,14 @@ function splitRecordedCalls(buf: Uint8Array): {
 } {
 	const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
 	if (buf.length < 8)
-		throw new Error('revm-wasm: outcome has no recorded-calls section');
+		throw new Error('evm-wasm-loader: outcome has no recorded-calls section');
 	const sectionLen = dv.getUint32(buf.length - 4, true);
 	const start = buf.length - 4 - sectionLen;
 	if (sectionLen < 4 || start < 0)
-		throw new Error('revm-wasm: malformed recorded-calls section');
+		throw new Error('evm-wasm-loader: malformed recorded-calls section');
 	const end = buf.length - 4;
 	const malformed = () =>
-		new Error('revm-wasm: malformed recorded-calls section');
+		new Error('evm-wasm-loader: malformed recorded-calls section');
 	let o = start;
 	const n = dv.getUint32(o, true);
 	o += 4;
@@ -255,7 +255,8 @@ function splitRecordedCalls(buf: Uint8Array): {
 		calls.push(buf.slice(o, o + len));
 		o += len;
 	}
-	if (o !== end) throw new Error('revm-wasm: malformed recorded-calls section');
+	if (o !== end)
+		throw new Error('evm-wasm-loader: malformed recorded-calls section');
 	return {rest: buf.subarray(0, start), calls};
 }
 

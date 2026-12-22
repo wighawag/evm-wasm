@@ -3,8 +3,8 @@ import {readFileSync, existsSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-import {createRevm} from '../src/instance.js';
-import {WASM_PATH} from './fixture-runner.js';
+import {createRevm} from '../src/index.js';
+import {freshEvm, WASM_PATH} from './fixture-runner.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgDir = resolve(here, '..');
@@ -72,5 +72,17 @@ describe('the published tarball', () => {
 
 	it('says plainly in its description that it is unofficial', () => {
 		expect(pkg.description).toContain('UNOFFICIAL');
+	});
+});
+
+describe('runtime version reporting', () => {
+	it('exposes the revm version, its exact revision and the outcome format version', () => {
+		const evm = freshEvm();
+		expect(evm.revmVersion).toMatch(/^\d+\.\d+\.\d+$/);
+		// A 40-character git sha, so a bug report can say exactly what ran.
+		expect(evm.revmRevision).toMatch(/^[0-9a-f]{40}$/);
+		expect(evm.outcomeFormatVersion).toBe(5);
+		expect(evm.abiVersion).toBe(1);
+		expect(evm.info.build).toContain('precompiles=all');
 	});
 });

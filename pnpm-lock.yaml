@@ -21,7 +21,54 @@ importers:
         specifier: ^0.0.1
         version: 0.0.1
 
+  packages/evm-wasm-loader:
+    devDependencies:
+      '@types/node':
+        specifier: ^25.2.0
+        version: 25.9.5
+      as-soon:
+        specifier: ^0.1.5
+        version: 0.1.6
+      typescript:
+        specifier: ^5.3.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.18
+        version: 4.1.10(@types/node@25.9.5)(vite@8.2.0(@types/node@25.9.5)(esbuild@0.28.1)(tsx@4.23.1))
+
+  packages/evm2-wasm:
+    dependencies:
+      evm-wasm-loader:
+        specifier: workspace:^
+        version: link:../evm-wasm-loader
+    devDependencies:
+      '@playwright/test':
+        specifier: ^1.50.0
+        version: 1.62.1
+      '@types/node':
+        specifier: ^25.2.0
+        version: 25.9.5
+      as-soon:
+        specifier: ^0.1.5
+        version: 0.1.6
+      esbuild:
+        specifier: ^0.28.0
+        version: 0.28.1
+      playwright-browser-harness:
+        specifier: ^0.3.0
+        version: 0.3.0(@playwright/test@1.62.1)(esbuild@0.28.1)
+      typescript:
+        specifier: ^5.3.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.18
+        version: 4.1.10(@types/node@25.9.5)(vite@8.2.0(@types/node@25.9.5)(esbuild@0.28.1)(tsx@4.23.1))
+
   packages/revm-wasm:
+    dependencies:
+      evm-wasm-loader:
+        specifier: workspace:^
+        version: link:../evm-wasm-loader
     devDependencies:
       '@noble/hashes':
         specifier: ^2.0.0

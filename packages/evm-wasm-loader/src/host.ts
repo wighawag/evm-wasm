@@ -5,7 +5,7 @@ import type {AccountState, Address, Bytes32} from './types.js';
  *
  * **This is an adapter over YOUR state, not a place state lives.** Nothing in
  * this package retains state between calls except through whatever you pass
- * here. `revm-wasm` ships one implementation ({@link MemoryStore}) because a
+ * here. This package ships one implementation ({@link MemoryStore}) because a
  * package with no runnable example is annoying, not because you are expected to
  * use it.
  *

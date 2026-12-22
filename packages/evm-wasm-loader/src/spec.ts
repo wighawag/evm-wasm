@@ -48,6 +48,6 @@ export function specToByte(
 	if (typeof spec === 'number') return spec;
 	const id = Spec[spec];
 	if (id === undefined)
-		throw new Error(`revm-wasm: unknown spec ${String(spec)}`);
+		throw new Error(`evm-wasm-loader: unknown spec ${String(spec)}`);
 	return id;
 }

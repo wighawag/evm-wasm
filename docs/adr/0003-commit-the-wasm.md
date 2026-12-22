@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-07-31
-- Applies to: `packages/revm-wasm/wasm/revm.wasm`, `.gitignore`, `package.json`
+- Applies to: `packages/revm-wasm/wasm/revm.wasm`, `packages/evm2-wasm/wasm/evm2.wasm`, `.gitignore`, `package.json`
 
 ## Context
 

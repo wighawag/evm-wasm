@@ -1,8 +1,8 @@
 # The wire formats
 
-**You should not need this document.** `revm-wasm` decodes the outcome for you and encodes the request for you, and the whole point of the package is that a consumer never sees a byte offset, a flag bit or a packed account layout. This is here for maintainers, and for anyone debugging a blob captured from a bug report.
+**You should not need this document.** `evm-wasm-loader` (which `revm-wasm` and `evm2-wasm` re-export) decodes the outcome for you and encodes the request for you, and the whole point of the package is that a consumer never sees a byte offset, a flag bit or a packed account layout. This is here for maintainers, and for anyone debugging a blob captured from a bug report.
 
-Everything below is produced and consumed in exactly two files: `crates/core/src/lib.rs` (Rust) and `packages/revm-wasm/src/{request,outcome}.ts` (TypeScript).
+Everything below is produced in `crates/core/src/lib.rs` (revm) and `crates-evm2/src/core.rs` (evm2), byte for byte the same, and consumed in `packages/evm-wasm-loader/src/{request,outcome}.ts`.
 
 ## The forward-compatibility discipline
 

@@ -29,6 +29,7 @@
     "test:browser": "pnpm --filter './packages/*' test:browser",
     "---------------------- WASM (needs Rust; NOT part of build) --------": "",
     "build:wasm": "./scripts/build-wasm.sh",
+    "build:wasm:evm2": "./scripts/build-wasm.sh --engine evm2",
     "measure:size": "node scripts/measure-size.mjs",
     "measure:tracer": "./scripts/measure-tracer.sh",
     "---------------------- RUN FULL LOCAL SETUP ----------------------": "",

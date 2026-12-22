@@ -1,5 +1,7 @@
 # ADR 0005: pin revm, rustc and wasm-opt; accept behaviourally, not byte for byte
 
+> This is about `revm.wasm`. `evm2.wasm` follows the same rule with its own pins (evm2 1.0.0, rustc 1.100.1, the same wasm-opt): see [ADR 0008](0008-evm2-wasm-and-a-shared-loader.md).
+
 - Status: accepted
 - Date: 2026-07-31
 - Applies to: `crates/Cargo.toml`, `crates/rust-toolchain.toml`, `scripts/build-wasm.sh`, the test suite

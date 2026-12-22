@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Build the shipped `revm.wasm` artifact.
+# Build a shipped artifact: `revm.wasm`, or `evm2.wasm` with `--engine evm2`.
 #
-#   scripts/build-wasm.sh                      # the shipped configuration
+#   scripts/build-wasm.sh                      # revm.wasm, the shipped configuration
+#   scripts/build-wasm.sh --engine evm2        # evm2.wasm, the shipped configuration
 #   scripts/build-wasm.sh --features X,Y       # a measurement configuration
 #   scripts/build-wasm.sh --profile minsize    # the size-optimised profile (NOT shipped)
 #   scripts/build-wasm.sh --out /tmp/x.wasm    # write somewhere other than the package
@@ -14,9 +15,10 @@
 # Requires:
 #   rustup toolchain install 1.91.1
 #   rustup target add wasm32-unknown-unknown --toolchain 1.91.1
+#   (and 1.100.1 instead of 1.91.1 for --engine evm2, see docs/adr/0008)
 #   wasm-opt (binaryen) 131 on PATH, or WASM_OPT=/path/to/wasm-opt
 #
-# All three of rustc, wasm-opt and revm move the output bytes, so all three are
+# All three of rustc, wasm-opt and the engine move the output bytes, so all three are
 # pinned. The acceptance check for a rebuild is BEHAVIOURAL, not byte-identity:
 # run `pnpm test`, which replays the recorded fixtures. Reproducible wasm across
 # tool versions is genuinely hard and asserting on bytes would be a test that
@@ -30,13 +32,19 @@ ROOT="$PWD"
 # whole configuration, so anything in the crates' `default` belongs here too.
 FEATURES="precompiles-all,relaxed-validation"
 PROFILE="release"
-OUT="$ROOT/packages/revm-wasm/wasm/revm.wasm"
+ENGINE="revm"
+OUT=""
 KEEP_UNOPT=""
 
 while [ $# -gt 0 ]; do
 	case "$1" in
+	--engine)
+		ENGINE="$2"
+		shift 2
+		;;
 	--features)
 		FEATURES="$2"
+		FEATURES_GIVEN=1
 		shift 2
 		;;
 	--profile)
@@ -57,6 +65,21 @@ while [ $# -gt 0 ]; do
 		;;
 	esac
 done
+
+case "$ENGINE" in
+revm) OUT="${OUT:-$ROOT/packages/revm-wasm/wasm/revm.wasm}" ;;
+evm2)
+	OUT="${OUT:-$ROOT/packages/evm2-wasm/wasm/evm2.wasm}"
+	if [ -n "${FEATURES_GIVEN:-}" ] || [ "$PROFILE" != release ]; then
+		echo "--engine evm2 has one configuration: no --features, no --profile" >&2
+		exit 2
+	fi
+	;;
+*)
+	echo "unknown engine: $ENGINE" >&2
+	exit 2
+	;;
+esac
 
 case "$PROFILE" in
 release) OPT_FLAG="-O3" ;;
@@ -80,7 +103,7 @@ if [ -z "$WASM_OPT" ]; then
 	fi
 fi
 
-# Binaryen must accept everything rustc 1.91 emits for this target.
+# Binaryen must accept everything the pinned rustc emits for this target.
 OPT_FEATURES=(
 	--enable-bulk-memory
 	--enable-bulk-memory-opt
@@ -92,15 +115,22 @@ OPT_FEATURES=(
 	--enable-extended-const
 )
 
-echo "building: profile=$PROFILE features=$FEATURES wasm-opt=$OPT_FLAG"
-(cd crates && cargo build \
-	--profile "$PROFILE" \
-	--target wasm32-unknown-unknown \
-	-p revm-wasm-abi \
-	--no-default-features \
-	--features "$FEATURES")
-
-RAW="$ROOT/crates/target/wasm32-unknown-unknown/$PROFILE/revm_wasm.wasm"
+# cargo runs inside each workspace's directory, which is what makes rustup pick
+# up that workspace's own rust-toolchain.toml.
+if [ "$ENGINE" = evm2 ]; then
+	echo "building: engine=evm2 wasm-opt=$OPT_FLAG"
+	(cd crates-evm2 && cargo build --locked --release --target wasm32-unknown-unknown)
+	RAW="$ROOT/crates-evm2/target/wasm32-unknown-unknown/release/evm2_wasm.wasm"
+else
+	echo "building: profile=$PROFILE features=$FEATURES wasm-opt=$OPT_FLAG"
+	(cd crates && cargo build \
+		--profile "$PROFILE" \
+		--target wasm32-unknown-unknown \
+		-p revm-wasm-abi \
+		--no-default-features \
+		--features "$FEATURES")
+	RAW="$ROOT/crates/target/wasm32-unknown-unknown/$PROFILE/revm_wasm.wasm"
+fi
 mkdir -p "$(dirname "$OUT")"
 UNOPT="${OUT%.wasm}.unopt.wasm"
 cp "$RAW" "$UNOPT"

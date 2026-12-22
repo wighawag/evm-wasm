@@ -16,13 +16,13 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {dirname, join} from 'node:path';
 
-import {createRevmSync, type Revm} from '../src/instance.js';
-import {MemoryStore} from '../src/memory-store.js';
+import {createRevmSync, WASM_FILE, type Revm} from 'engine-under-test';
+import {MemoryStore} from 'evm-wasm-loader';
 import {fixtureBlockHash, runGroups, type FixtureGroup} from './corpus.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const FIXTURE_DIR = join(here, '..', 'fixtures');
-export const WASM_PATH = join(here, '..', 'wasm', 'revm.wasm');
+export const WASM_PATH = join(here, '..', '..', WASM_FILE);
 
 export const wasmBytes = (): Uint8Array =>
 	new Uint8Array(readFileSync(WASM_PATH));
