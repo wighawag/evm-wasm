@@ -56,6 +56,19 @@ const MEMORIES = [
 	'Piece[]',
 ] as const;
 
+/** Of the file. Each is read from where it is declared, which a statement can start with. */
+const CONSTANTS: Record<string, [name: string, value: string][]> = {
+	uint256: [
+		['SEVEN', '7'],
+		['SUM', '3 * SEVEN + 100'],
+	],
+	uint8: [['SMALL', '3']],
+	int64: [['BELOW', '-12']],
+	address: [['SOMEBODY', 'address(uint160(4660))']],
+	bytes32: [['HASH', 'keccak256("HASH")']],
+	string: [['WORDS', '"a longer text than a word holds, as a constant"']],
+};
+
 interface Local {
 	name: string;
 	type: string;
@@ -98,6 +111,7 @@ export function generate(seed: number): Generated {
 		void lines.push('    '.repeat(indent) + text);
 
 	const literal = (type: string): string => {
+		if (CONSTANTS[type] && maybe(0.25)) return pick(CONSTANTS[type])[0];
 		const bits = /^(u?)int(\d+)$/.exec(type);
 		if (bits) {
 			const size = Number(bits[2]) - (bits[1] ? 0 : 1);
@@ -222,7 +236,10 @@ export function generate(seed: number): Generated {
 	const probe = (indent: number, scope: readonly Local[], withState = true) => {
 		const all = visible(scope);
 		const say = (name: string, type: string, isState: boolean) => {
-			put(indent, `Lib.say("${name}", abi.encode(${name}));`);
+			const first = maybe(0.25)
+				? `${pick(['SEVEN', 'SUM', 'type(uint256).max'])}, `
+				: '';
+			put(indent, `Lib.say(${first}"${name}", abi.encode(${name}));`);
 			probes.set(lines.length, {name, type, isState});
 			scopes.set(
 				lines.length,
@@ -656,7 +673,11 @@ export function generate(seed: number): Generated {
 			f.params.unshift({name: `p${names++}`, type: 'Piece', place: 'storage'});
 		const modifier =
 			inContract && maybe(0.3)
-				? pick(['', ` only(${int(9)})`, ` only(${int(9)}) logged`])
+				? pick([
+						'',
+						` only(${literal('uint8')})`,
+						` only(${literal('uint256')}) logged`,
+					])
 				: '';
 		const isVirtual = inContract && kind === 'internal' && maybe(0.2);
 		put(
@@ -698,6 +719,10 @@ export function generate(seed: number): Generated {
 	put(0, '// SPDX-License-Identifier: MIT');
 	put(0, 'pragma solidity >=0.8.20;');
 	put(0, '');
+	for (const [type, constants] of Object.entries(CONSTANTS))
+		for (const [name, value] of constants)
+			put(0, `${type} constant ${name} = ${value};`);
+	put(0, '');
 	put(0, 'enum Phase { Idle, Commit, Reveal }');
 	put(0, 'type Price is uint128;');
 	put(
@@ -710,6 +735,14 @@ export function generate(seed: number): Generated {
 	put(1, 'event V(string name, bytes value);');
 	put(0, '');
 	put(1, 'function say(string memory name, bytes memory value) internal {');
+	put(2, 'emit V(name, value);');
+	put(1, '}');
+	put(0, '');
+	put(1, '/// The same, for a line that starts with something else.');
+	put(
+		1,
+		'function say(uint256, string memory name, bytes memory value) internal {',
+	);
 	put(2, 'emit V(name, value);');
 	put(1, '}');
 	put(0, '');
@@ -774,6 +807,7 @@ export function generate(seed: number): Generated {
 		{name: 'first', type: 'uint256', place: 'stack'},
 		{name: 'name', type: 'string', place: 'memory'},
 	];
+	if (maybe(0.5)) put(2, 'require(type(uint256).max > SEVEN);');
 	put(2, 'total = first;');
 	put(2, 'title = name;');
 	for (let i = 0; i < 2; i++) {
@@ -796,6 +830,7 @@ export function generate(seed: number): Generated {
 		{name: 'seed', type: 'uint256', place: 'stack'},
 		{name: 'name', type: 'string', place: 'memory'},
 	];
+	if (maybe(0.5)) put(2, 'total = SUM;');
 	put(2, 'born = seed;');
 	statement(2, made, 0, true, 6);
 	probe(2, made);

@@ -3,6 +3,8 @@ pragma solidity ^0.8.20;
 
 type Id is int8;
 
+enum Way { North, South }
+
 library Words {
     function from(uint256 a) internal pure returns (uint256) {
         return a + 1; // from

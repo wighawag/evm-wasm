@@ -127,4 +127,13 @@ pub fn is_passed_on(trace: &TransactionTrace, parent: &Frame, child: &Frame) -> 
         // that says something is not the same twice by chance. One that says nothing is.
         && parent.end_step - child.end_step < if child.output == "0x" { AFTER_CALL } else { usize::MAX }
         && (child.end_step..parent.end_step).any(|step| trace.steps.step(step).op() == RETURNDATACOPY)
+        && !(child.end_step..parent.end_step).any(|step| writes_error(trace, step, &child.output))
+}
+
+/// Whether a step writes the selector of an error, as solc does for one the contract raises.
+fn writes_error(trace: &TransactionTrace, step: usize, output: &str) -> bool {
+    let view = trace.steps.step(step);
+    view.op() == 0x52
+        && output.len() >= 10
+        && view.stack().peek(1).is_some_and(|word| crate::recording::hex(&word.as_bytes()[..4]) == output[..10] && word.as_bytes()[4..].iter().all(|byte| *byte == 0))
 }

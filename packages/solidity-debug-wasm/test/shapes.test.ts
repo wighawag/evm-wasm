@@ -72,6 +72,28 @@ describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 		});
 	});
 
+	it('is not off by one where the first statement starts with a constant', async () => {
+		await using(create('Constants', [9n]), build, async (session) => {
+			const first = await session.at(await stepOn(session, at('many alone')));
+			expect(['9', undefined]).toContain(shown(first.variables).many);
+			let step = 0;
+			for (const i of ['1', '2', '3']) {
+				step = await stepOn(session, at('the largest'), step + 1);
+				const {variables} = await session.at(step);
+				expect([i, undefined]).toContain(shown(variables).i);
+			}
+		});
+	});
+
+	it('opens at the error of a contract, which is the one it had caught before', async () => {
+		await using(run('again'), build, async (session) => {
+			expect(session.failure!.error).toMatch(/Closed/);
+			const view = await session.at(session.failure!.step);
+			expect(view.place?.line).toBe(at('its own'));
+		});
+	});
+
+	// Hard.sol declares a `Way` too, which is not this one
 	it('takes no type it does not know for an address', async () => {
 		await using(run('other'), build, async (session) => {
 			const view = await session.at(

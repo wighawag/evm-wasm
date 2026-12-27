@@ -29,6 +29,28 @@ contract Token is Owned {
     constructor(uint256 size) Owned(size) {}
 }
 
+uint256 constant ONE = 1;
+
+contract Sized {
+    uint256 public size;
+
+    constructor(uint256 of_) {
+        size = of_;
+    }
+}
+
+/// Starts with a constant, before any of its variables.
+contract Constants is Sized {
+    uint256 public last;
+
+    constructor(uint256 many) Sized(ONE) {
+        require(many != ONE, "one"); // many alone
+        for (uint256 i = ONE; i < 4; i++) {
+            last = (i ^ type(uint256).max); // the largest
+        }
+    }
+}
+
 contract Shapes {
     struct Bid { uint256 price; uint256 size; }
 
@@ -55,6 +77,18 @@ contract Shapes {
         Way way = Way.Right;
         uint256 y = 7;
         r = uint256(way) + y; // under another name
+    }
+
+    error Closed();
+
+    function closed() external pure {
+        revert Closed();
+    }
+
+    function again() external {
+        (bool ok, ) = address(this).call(abi.encodeCall(this.closed, ()));
+        cap = 1;
+        if (!ok) revert Closed(); // its own
     }
 
     function parse() external pure {
