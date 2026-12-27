@@ -1,5 +1,12 @@
 # revm-wasm
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [45558bc]
+  - evm-wasm-loader@0.3.0
+
 ## 0.8.0
 
 ### Minor Changes
