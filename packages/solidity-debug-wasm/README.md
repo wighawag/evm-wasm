@@ -108,7 +108,7 @@ Not shown, and it says so:
 - a variable while the line that declares it runs;
 - a variable whose place on the stack the recording does not confirm, such as those declared after a slice of the calldata, a mapping, or an unnamed result of a `try`;
 - what a modifier, or the constructor of a base contract, was given: the function or the contract that gives it shows it;
-- a struct, or an array of structs, strings or bytes, in calldata, and a struct in storage that an external library was given;
+- in calldata, a struct that holds more than plain values, and an array of structs, strings or bytes. And a struct in storage that an external library was given;
 - transient state variables, which are not listed at all.
 
 ## How it is checked
