@@ -11,3 +11,18 @@ contract Other {
         return type(uint256).max - a + type(uint8).max;
     }
 }
+
+enum Side { Left, Right }
+
+library Parses {
+    error ParsingFailed();
+
+    function parse(uint256 a) internal pure {
+        assembly {
+            if iszero(a) {
+                mstore(0x00, 0x10182796) // `ParsingFailed()`.
+                revert(0x1c, 0x04) // parsing
+            }
+        }
+    }
+}

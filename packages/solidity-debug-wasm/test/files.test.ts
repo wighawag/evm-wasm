@@ -198,6 +198,11 @@ describe('a project that is compiled again', () => {
 		expect(stampOf({root})).toBe(before);
 		writeFileSync(join(root, file), '{"a": 22}');
 		expect(stampOf({root})).not.toBe(before);
+		// what says which build it is of, and is written after it
+		const between = stampOf({root});
+		mkdirSync(join(root, 'artifacts/src'), {recursive: true});
+		writeFileSync(join(root, 'artifacts/src/A.json'), '{}');
+		expect(stampOf({root})).not.toBe(between);
 		const folder = join(root, 'generated');
 		writeSources(sources({}), {folder});
 		const written = statSync(join(folder, 'sources.json'));

@@ -26,7 +26,7 @@
 
 **Storage at a step is worked out here**, and SolDB's own tape stays empty: it forgets a write that repeats one a failed call had made.
 
-**A test that judges it**, `test:values`: random contracts log each variable they have, and what is shown at that step must be the same. It passed while two reviews found wrong values, each in a shape its generator did not make. It makes them now, and `test/hard.test.ts` holds them by name, and looks at every step where the generator looks at the start of a line. A new way to be wrong is to be added to both.
+**A test that judges it**, `test:values`: random contracts log each variable they have, and what is shown at that step must be the same. It passed while three reviews found wrong values, each in a shape its generator did not make. It makes them now, and `test/hard.test.ts` and `test/shapes.test.ts` hold them by name, and looks at every step where the generator looks at the start of a line. A new way to be wrong is to be added to both. The third of them judged it on real projects instead, by adding a log before each statement of their sources, which found shapes nobody had thought of.
 
 **Neither the node nor the registry is trusted.** What they say is read by code that can fail: a trap in the module is an error of that session, whose instance is dropped. A source nested deeper than a person writes is shown and not analysed, since reading it takes time that grows with its square.
 
@@ -34,6 +34,6 @@
 
 ## Consequences
 
-- 223 kB gzipped, loaded apart from the engines.
+- 229 kB gzipped, loaded apart from the engines.
 - The whole recording must be in memory: SolDB has no windows. 1.3 million steps took 484 MB in the prototype, so `fromNode` refuses very long transactions from ordinary nodes.
 - CI downloads solc for one job. Nothing else needs a compiler: the contracts of the other tests are committed compiled.

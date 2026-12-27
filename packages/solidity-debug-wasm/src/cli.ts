@@ -71,14 +71,19 @@ try {
 		if (values.watch) {
 			let written: string | undefined;
 			let seen: string | undefined;
+			let said: string | undefined;
 			const look = () => {
 				const stamp = stampOf(options);
 				// twice the same: the compiler is done writing
 				if (stamp !== written && stamp === seen) {
-					written = stamp;
 					try {
 						write();
+						written = stamp;
+						said = undefined;
 					} catch (error) {
+						// a build that is half written, or none yet: looked at again
+						if (said === (error as Error).message) return;
+						said = (error as Error).message;
 						console.error(
 							`solidity-debug-sources: ${(error as Error).message}`,
 						);

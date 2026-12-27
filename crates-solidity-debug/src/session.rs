@@ -1,12 +1,12 @@
 //! One transaction, open for questions.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
 use soldb_core::{opcode, TraceCapabilities, TransactionTrace};
-use soldb_debugger::stepping::{ContractDebugInfo, JumpMarker, LocalsStatus, SourceCache, StepLocation, StepMap};
+use soldb_debugger::stepping::{ContractDebugInfo, JumpMarker, LocalsStatus, SourceCache, StepLocation, StepMap, VariableKind};
 use soldb_debugger::{
     error_abis, state_value, state_variables, ChainStorage, CodeGenerator, DebugValue, DebugValueStatus, ErrorRegistry,
     SourceFunction, SourceLocal, SourceParam, StateVariable, StorageLayout, StorageTape,
@@ -53,6 +53,8 @@ struct Program {
     approximate: Option<String>,
     storage: Option<Value>,
     errors: Option<Value>,
+    /// Those of the other contracts of its build.
+    other_errors: Option<Value>,
     /// Signature by selector, without `0x`.
     functions: Option<BTreeMap<String, String>>,
     /// Whether it has a `receive` or a `fallback`, when that is known.
@@ -132,6 +134,9 @@ pub struct Session {
     map: StepMap,
     tape: StorageTape,
     errors: ErrorRegistry,
+    /// solc does not list an error that is only raised in assembly, and the library that
+    /// declares it does.
+    other_errors: ErrorRegistry,
     storage: Storage,
     /// By name in SolDB's map, which is a program's place in the opening.
     facts: Vec<Facts>,
@@ -147,6 +152,9 @@ struct Facts {
     approximate: Option<String>,
     has_storage: bool,
     renames: Renames,
+    is_creation: bool,
+    /// Every type its sources declare.
+    declared: HashSet<String>,
     catches_all: Option<bool>,
     /// Names of types that mean two things.
     ambiguous: Vec<String>,
@@ -317,7 +325,11 @@ impl Session {
             }
         }
         let mut errors = ErrorRegistry::default();
+        let mut other_errors = ErrorRegistry::default();
         for program in &programs {
+            if let Some(known) = &program.other_errors {
+                other_errors.extend(error_abis(known).map_err(|error| error.to_string())?);
+            }
             if let Some(known) = &program.errors {
                 errors.extend(error_abis(known).map_err(|error| error.to_string())?);
             }
@@ -369,12 +381,13 @@ impl Session {
             })
             .collect();
         // the ones without variables have a state to show
-        let ambiguous: Vec<Vec<String>> = programs
+        let types: Vec<(Vec<String>, HashSet<String>)> = programs
             .iter()
             .zip(&renames)
             .map(|(p, renames)| {
                 let texts: Vec<String> = p.sources.iter().filter_map(|(_, _, text)| Some(layout::readable(text.as_deref()?, renames))).collect();
-                layout::ambiguous_types(texts.iter().map(String::as_str))
+                let texts = || texts.iter().map(String::as_str);
+                (layout::ambiguous_types(texts()), layout::declared_types(texts()))
             })
             .collect();
         let audit = Audit::new(&trace, &map, &frames, |name, source| {
@@ -382,9 +395,11 @@ impl Session {
         });
         let facts = programs
             .into_iter()
-            .zip(ambiguous)
+            .zip(types)
             .zip(renames)
-            .map(|((p, ambiguous), renames)| Facts {
+            .map(|((p, (ambiguous, declared)), renames)| Facts {
+                is_creation: p.is_creation,
+                declared,
                 renames,
                 catches_all: p.catches_all,
                 ambiguous,
@@ -403,7 +418,7 @@ impl Session {
             wanted: RefCell::new(Vec::new()),
             step: Cell::new(0),
         };
-        Ok(Self { trace, frames, map, tape, errors, storage, facts, calls, audit })
+        Ok(Self { trace, frames, map, tape, errors, other_errors, storage, facts, calls, audit })
     }
 
     /// How many steps, and how it failed when it did.
@@ -474,7 +489,7 @@ impl Session {
         });
         let mut say = |key: &str, value: Value| answer[key] = value;
         if let Some(location) = self.map.location(step) {
-            say("place", self.place(step, &location));
+            say("place", self.outside(step).unwrap_or_else(|| self.place(step, &location)));
         }
         match (&self.calls[self.call_at(step)], facts) {
             (CallProgram::Unknown(why), _) => {
@@ -519,8 +534,21 @@ impl Session {
     /// The functions that are running, the innermost first.
     fn path(&self, step: usize) -> Value {
         let mut path: Vec<Value> = Vec::new();
+        // the call that is looked at, and the last step it has run
+        let mut reached: Option<(usize, usize)> = None;
         for frame in self.map.frames(step) {
             let facts = frame.contract_name.as_deref().and_then(|name| self.facts_of(name));
+            // In the code that creates a contract SolDB keeps the functions that returned.
+            let call = self.call_at(frame.step);
+            if reached.is_none_or(|(of, _)| of != call) {
+                reached = Some((call, frame.step));
+            }
+            let now = reached.map_or(frame.step, |(_, step)| step);
+            let is_left = facts.is_some_and(|facts| facts.is_creation && facts.approximate.is_none())
+                && frame.location.as_ref().and_then(|location| location.function).is_some_and(|id| !self.is_running(now, id.function));
+            if is_left && !frame.external {
+                continue;
+            }
             // The dispatcher of a contract is a frame below its first function. It says
             // nothing the function does not.
             if frame.external
@@ -536,10 +564,10 @@ impl Session {
                 "step": frame.step, "isCall": frame.external,
                 // a node may not say what a creation that failed would have had
                 "address": frame.address.as_deref().filter(|address| !is_zero(address)),
-                "contract": facts.map(|facts| &facts.name), "function": frame.function_name.as_deref().map(|name| facts.map_or(name, |facts| facts.renames.real(name))),
+                "contract": facts.map(|facts| &facts.name), "function": frame.function_name.as_deref().filter(|_| !is_left).map(|name| facts.map_or(name, |facts| facts.renames.real(name))),
             });
             if let Some(location) = &frame.location {
-                entry["place"] = self.place(frame.step, location);
+                entry["place"] = self.outside(frame.step).unwrap_or_else(|| self.place(frame.step, location));
             }
             path.push(entry);
         }
@@ -555,6 +583,18 @@ impl Session {
         }
         if let Some(why) = self.ambiguous(step, ty) {
             return json!({"name": name, "type": ty, "unknown": why});
+        }
+        if self.is_undeclared(step, ty) {
+            return json!({"name": name, "type": ty, "unknown": "where its type is declared was not found"});
+        }
+        if self.is_unset_pointer(step, name, ty) {
+            return json!({"name": name, "type": ty, "unknown": "it points to nothing yet"});
+        }
+        if ty == "string calldata"
+            && let Some(text) = value.display.strip_prefix('"').and_then(|text| text.strip_suffix('"'))
+        {
+            // as SolDB writes one in memory
+            return json!({"name": name, "type": ty, "value": json!(text).to_string()});
         }
         if ty == "address payable"
             && let Some(word) = value.raw.as_deref().and_then(|raw| word_of(raw).ok())
@@ -585,6 +625,55 @@ impl Session {
         entry
     }
 
+    /// Whether a type has a name no source declares, such as one it was imported under.
+    /// SolDB takes it for a contract, and shows an address.
+    fn is_undeclared(&self, step: usize, ty: &str) -> bool {
+        let Some(facts) = self.facts_at(step) else { return false };
+        // solc's own names, of what is in storage, say what they are
+        if ["struct ", "enum ", "contract "].iter().any(|said| ty.starts_with(said)) {
+            return false;
+        }
+        let name = ty.split([' ', '[']).next().unwrap_or_default().rsplit('.').next().unwrap_or_default();
+        !name.is_empty() && !ty.starts_with("mapping") && !layout::is_built_in(name) && !facts.declared.contains(facts.renames.given(name)) && !facts.declared.contains(name)
+    }
+
+    /// A pointer to storage that nothing was given to is zero, which is the place of
+    /// other variables. One to what is really there is not told from it.
+    fn is_unset_pointer(&self, step: usize, name: &str, ty: &str) -> bool {
+        let LocalsStatus::Inferred(variables) = self.map.locals_at(step) else { return false };
+        let view = self.trace.steps.step(step);
+        let height = view.stack().len();
+        ty.ends_with(" storage")
+            && variables.iter().any(|variable| {
+                let word = variable.slot.and_then(|slot| view.stack().peek(height.checked_sub(slot + 1)?));
+                variable.kind != VariableKind::Parameter && self.real(step, &variable.name) == name && word.is_some_and(|word| word.is_zero())
+            })
+    }
+
+    /// Where a step is that runs in no function, after one that returned: what a contract
+    /// does with its variables before its constructor. SolDB gives it the place of the
+    /// function that returned.
+    fn outside(&self, step: usize) -> Option<Value> {
+        let contract = self.map.contract_at_step(step)?;
+        let facts = self.facts_at(step)?;
+        if !facts.is_creation || facts.approximate.is_some() {
+            return None;
+        }
+        let own = contract.location_at_pc(self.trace.steps.step(step).pc())?;
+        let shown = self.map.function_id(step)?.function;
+        if contract.function_for_location(&own).is_some() || self.is_running(step, shown) {
+            return None;
+        }
+        Some(json!({"file": contract.source_path(own.source_id)?, "line": contract.line_of(own.source_id, own.offset)?,
+            "column": contract.column_of(own.source_id, own.offset)?, "program": contract.name.parse::<usize>().ok()}))
+    }
+
+    /// Whether a function of the code that creates a contract was entered and not left.
+    fn is_running(&self, step: usize, function: usize) -> bool {
+        let is_constructor = self.map.contract_at_step(step).is_some_and(|contract| contract.functions[function].name == "constructor");
+        is_constructor || self.entered(step).iter().any(|one| one.function == Some(function))
+    }
+
     fn ambiguous(&self, step: usize, ty: &str) -> Option<String> {
         let names = &self.facts_at(step)?.ambiguous;
         let (_, word) = layout::words_of(ty).find(|(_, word)| names.iter().any(|name| name == word))?;
@@ -612,6 +701,9 @@ impl Session {
     fn hidden(&self, step: usize) -> Option<&'static str> {
         if self.map.function_id(step).is_none() || self.map.location(step).is_none() {
             return Some("the compiler added this code, and it is in no function");
+        }
+        if self.outside(step).is_some() {
+            return Some("this is in no function");
         }
         let view = self.trace.steps.step(step);
         // where it jumps to is no variable
@@ -869,7 +961,7 @@ impl Session {
         };
         let address = address.filter(|address| !is_zero(address));
         let mut answer = json!({"step": self.telling_step(index, step), "data": self.frames[0].output, "address": address});
-        if let Some(error) = self.errors.decode(&frame.output) {
+        if let Some(error) = self.errors.decode(&frame.output).or_else(|| self.other_errors.decode(&frame.output)) {
             answer["error"] = json!(error);
         } else if frame.stop != "Revert" {
             answer["reason"] = json!(reason::halt(&frame.stop));

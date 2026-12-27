@@ -333,7 +333,7 @@ function describe(
 		if (match === 'none') {
 			const older = looksLike(sources, digits(code), isCreation);
 			return older
-				? `its code is not among the sources. It looks like another version of ${older}, from before an edit or after it`
+				? `its code is not among the sources. It may be another version of ${older}, from before an edit or after it`
 				: 'its source is not among those given';
 		}
 		if (match === 'several') return 'several contracts have this code';
@@ -354,6 +354,7 @@ function describe(
 				approximate,
 				storage: contract.storage,
 				errors: contract.errors,
+				otherErrors: compilation.contracts.flatMap(({errors}) => errors ?? []),
 				functions: contract.functions,
 				catchesAll: contract.catchesAll,
 			}) - 1

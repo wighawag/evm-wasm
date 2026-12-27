@@ -22,7 +22,8 @@ const textOf = (file: string) =>
 	readFileSync(new URL(file, import.meta.url), 'utf8');
 /** The line that has a text, counted from 1. */
 export function lineOf(
-	file: 'Failures.sol' | 'Variables.sol' | 'Hard.sol',
+	file:
+		'Failures.sol' | 'Variables.sol' | 'Hard.sol' | 'Shapes.sol' | 'Other.sol',
 	text: string,
 ) {
 	const lines = textOf(file).split('\n');

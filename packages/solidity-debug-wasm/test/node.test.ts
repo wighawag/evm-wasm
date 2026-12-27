@@ -272,6 +272,25 @@ describe('what the caller can ask', () => {
 		}
 	});
 
+	it('gives the reason it was stopped with, and shows storage after that', async () => {
+		const why = new Error('the page was closed');
+		const stopping = new AbortController();
+		const hangs: Request = async (call) => {
+			if (call.method !== 'debug_traceTransaction') return replay(node)(call);
+			stopping.abort(why);
+			return new Promise(() => {});
+		};
+		await expect(
+			fromNode(hangs, node.failed, {signal: stopping.signal}),
+		).rejects.toBe(why);
+		const ending = new AbortController();
+		const {codeOf} = await fromNode(replay(node), node.failed, {
+			signal: ending.signal,
+		});
+		ending.abort();
+		expect(await codeOf(node.vault)).toMatch(/^0x60/);
+	});
+
 	it('stops while a session opens', async () => {
 		const recorded = await fromNode(replay(node), node.failed);
 		const stopping = new AbortController();

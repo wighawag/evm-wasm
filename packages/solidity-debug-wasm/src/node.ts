@@ -25,7 +25,10 @@ export interface NodeOptions {
 	stepsWithMemory?: number;
 	/** Past this many steps it is refused. */
 	mostSteps?: number;
-	/** Stops it: nothing more is asked, and what is under way is not waited for. */
+	/**
+	 * Stops it: nothing more is asked, and what is under way is not waited for. Until the
+	 * trace is there: what a session asks later, to show storage, is not stopped by it.
+	 */
 	signal?: AbortSignal;
 	/** The chain the transaction is on. A node of another one is refused. */
 	chainId?: number;
@@ -143,7 +146,13 @@ export function stoppable<T>(promise: Promise<T>, signal: AbortSignal) {
 
 async function checkChain(ask: Ask, {chainId}: NodeOptions) {
 	if (chainId === undefined) return;
-	const found = Number(await ask<Hex>('eth_chainId'));
+	const said = await ask<unknown>('eth_chainId');
+	const found = typeof said === 'string' ? Number(said) : NaN;
+	if (Number.isNaN(found))
+		throw new TraceError(
+			'failed',
+			'this node does not say which chain it is of',
+		);
 	if (found !== chainId)
 		throw new TraceError(
 			'other-chain',
@@ -187,17 +196,19 @@ export async function fromNode(
 		options,
 	);
 	const once = remember();
+	// what is asked from here on is not of the trace, and the signal was for that
+	const later = asking(request, {});
 	const storageAt = (address: Hex, slot: Hex, at: string) =>
-		ask<Hex>('eth_getStorageAt', address, slot, at).catch(() => undefined);
+		later<Hex>('eth_getStorageAt', address, slot, at).catch(() => undefined);
 	return {
 		recording,
 		notes,
-		codeOf: (address) => ask<Hex>('eth_getCode', address, block),
+		codeOf: (address) => later<Hex>('eth_getCode', address, block),
 		async storageBefore(address, slot, isWritten) {
 			if (isWritten)
 				return written(
 					await once('prestate', () =>
-						ask<Prestate>('debug_traceTransaction', hash, PRESTATE),
+						later<Prestate>('debug_traceTransaction', hash, PRESTATE),
 					),
 					address,
 					slot,
@@ -207,7 +218,7 @@ export async function fromNode(
 			const order = Number(transaction.transactionIndex ?? NaN);
 			if (order === 0 && number > 0n) return storageAt(address, slot, before);
 			const isLast = await once('last', async () => {
-				const mined = await ask<{transactions: unknown[]} | null>(
+				const mined = await later<{transactions: unknown[]} | null>(
 					'eth_getBlockByNumber',
 					block,
 					false,
@@ -269,16 +280,19 @@ export async function fromCall(
 		options,
 	);
 	const once = remember();
+	const later = asking(request, {});
 	return {
 		recording,
 		notes: [
 			...notes,
 			'This is the call on the chain as it is now, which may have changed since it was refused.',
 		],
-		codeOf: (address) => ask<Hex>('eth_getCode', address, at),
+		codeOf: (address) => later<Hex>('eth_getCode', address, at),
 		async storageBefore(address, slot, isWritten) {
-			if (!isWritten) return ask<Hex>('eth_getStorageAt', address, slot, at);
-			const prestate = await once('prestate', () => trace<Prestate>(PRESTATE));
+			if (!isWritten) return later<Hex>('eth_getStorageAt', address, slot, at);
+			const prestate = await once('prestate', () =>
+				later<Prestate>('debug_traceCall', call, at, PRESTATE),
+			);
 			return written(prestate, address, slot);
 		},
 	};
@@ -394,6 +408,8 @@ async function record(
 			notes,
 		};
 	} catch (error) {
+		// whatever the reason it was stopped with
+		options.signal?.throwIfAborted();
 		throw problemOf(error);
 	}
 }

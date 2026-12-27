@@ -77,8 +77,23 @@ export function filesOf(sourceMap: string): Set<string> {
 const CHECKED = /^0\.(8\.([2-9]\d|\d{3,})|9\.\d+)(\D|$)/;
 
 /**
- * The contract that code seems to be another version of: one whose functions are nearly
- * all in it. For words, and never to show its source.
+ * Functions that contracts of anybody have: those of ERC20, with its permit, ERC165, 721,
+ * 1155 and 4626, and of an owner. Having them in common says nothing.
+ */
+const COMMON = new Set(
+	(
+		'06fdde03 95d89b41 313ce567 18160ddd 70a08231 a9059cbb dd62ed3e 095ea7b3 23b872dd ' +
+		'd505accf 7ecebe00 3644e515 84b0196e 01ffc9a7 6352211e 42842e0e b88d4fde 081812fc ' +
+		'a22cb465 e985e9c5 c87b56dd 2f745c59 4f6ccce7 00fdd58e 4e1273f4 f242432a 2eb2c2d6 ' +
+		'0e89341c 38d52e0f 01e1d114 c6e6f592 07a2d13a 402d267d ef8b30f7 6e553f65 c63d75b6 ' +
+		'b3d7f6b9 94bf804d ce96cb77 0a28a477 b460af94 d905777e 4cdad506 ba087652 8da5cb5b ' +
+		'f2fde38b 715018a6'
+	).split(' '),
+);
+
+/**
+ * The contract that code may be another version of: most of the functions either has are
+ * in both. For words, and never to show its source.
  */
 export function looksLike(
 	sources: SoliditySources,
@@ -86,18 +101,22 @@ export function looksLike(
 	isCreation: boolean,
 ): string | undefined {
 	if (isCreation) return undefined;
-	let found: {name: string; count: number} | undefined;
+	// `PUSH4 selector EQ`, as the start of a contract compares them
+	const has = new Set(
+		[...ran.matchAll(/63([0-9a-f]{8})14/g)]
+			.map(([, selector]) => selector)
+			.filter((selector) => !COMMON.has(selector)),
+	);
+	let found: {name: string; share: number} | undefined;
 	for (const {contracts} of sources.compilations)
 		for (const {name, functions} of contracts) {
-			const selectors = Object.keys(functions ?? {});
-			// `PUSH4 selector`, as the start of a contract compares them
-			const count = selectors.filter((one) => ran.includes(`63${one}`)).length;
-			if (
-				count >= 3 &&
-				count >= 0.75 * selectors.length &&
-				count > (found?.count ?? 0)
-			)
-				found = {name, count};
+			const own = Object.keys(functions ?? {}).filter(
+				(one) => !COMMON.has(one),
+			);
+			const shared = own.filter((selector) => has.has(selector)).length;
+			const share = shared / (own.length + has.size - shared);
+			if (shared >= 2 && share >= 0.6 && share > (found?.share ?? 0))
+				found = {name, share};
 		}
 	return found?.name;
 }

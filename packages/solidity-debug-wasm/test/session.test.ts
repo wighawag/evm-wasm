@@ -286,7 +286,7 @@ describe('what cannot be known is not guessed', () => {
 		const {sources} = builds.debug;
 		await using(ran, {sources}, async (session) => {
 			const view = await session.at(session.failure!.step);
-			expect(view.noSource).toMatch(/looks like another version of Store/);
+			expect(view.noSource).toMatch(/may be another version of Store/);
 			expect(view.place).toBeUndefined();
 		});
 	});

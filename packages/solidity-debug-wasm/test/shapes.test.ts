@@ -1,0 +1,149 @@
+/** What the comparison with real projects could not reach, or did not have. */
+import {describe, expect, it} from 'vitest';
+import {keccak256, toHex} from 'viem';
+import {looksLike} from '../src/match.js';
+import type {SoliditySources} from '../src/sources.js';
+import {
+	builds,
+	callTo,
+	creation,
+	lineOf,
+	type BuildName,
+} from './fixtures/contracts.js';
+import {shown, stepOn, using} from './fixtures/look.js';
+import {Chain} from './rig.js';
+
+describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
+	const build = builds[name];
+	const create = (contract: string, args: unknown[] = []) =>
+		new Chain().run(null, creation(build, contract, args));
+	const run = (functionName: string, args: unknown[] = []) => {
+		const chain = new Chain();
+		const {created} = chain.run(null, creation(build, 'Shapes'));
+		return chain.run(created, callTo(build, 'Shapes', functionName, args));
+	};
+	const at = (text: string) => lineOf('Shapes.sol', `// ${text}`);
+
+	it('opens on the variable whose value failed, not on a function that returned', async () => {
+		await using(create('Early'), build, async (session) => {
+			const view = await session.at(session.failure!.step);
+			expect(session.failure!.error).toMatch(/division/);
+			expect(view.place?.line).toBe(at('ratio'));
+			expect(view.path).toMatchObject([{contract: 'Early', function: null}]);
+			expect(view.path[0].place?.line).toBe(at('ratio'));
+			expect(view.variables).toBeUndefined();
+		});
+	});
+
+	it('has no function that returned in the path of a constructor', async () => {
+		await using(create('Token', [1n]), build, async (session) => {
+			const view = await session.at(session.failure!.step);
+			expect(view.place?.line).toBe(at('owned'));
+			expect(view.path.map((one) => one.function)).not.toContain('who');
+			expect(shown(view.variables)).toEqual({size: '1'});
+		});
+	});
+
+	it('shows no fields of a pointer that points to nothing', async () => {
+		await using(run('pick'), build, async (session) => {
+			const none = await session.at(await stepOn(session, at('no bid')));
+			expect(shown(none.variables)).toMatchObject({
+				bid: {unknown: 'it points to nothing yet'},
+				extra: '1',
+			});
+			const one = await session.at(await stepOn(session, at('a bid')));
+			expect(shown(one.variables).bid).toBe('{ price: 9, size: 1 }');
+		});
+	});
+
+	it('shows the variables of a statement that starts with a constant', async () => {
+		await using(run('put', [160n]), build, async (session) => {
+			const view = await session.at(session.failure!.step);
+			expect(view.place?.line).toBe(at('constant first'));
+			expect(shown(view.variables)).toEqual({amount: '160', next: '660'});
+		});
+	});
+
+	it('shows what a modifier was given, when it is a constant', async () => {
+		await using(run('guarded'), build, async (session) => {
+			const view = await session.at(session.failure!.step);
+			expect(view.place?.line).toBe(at('role'));
+			expect(shown(view.variables)).toEqual({role: '7'});
+		});
+	});
+
+	it('takes no type it does not know for an address', async () => {
+		await using(run('other'), build, async (session) => {
+			const view = await session.at(
+				await stepOn(session, at('under another name')),
+			);
+			expect(shown(view.variables)).toMatchObject({
+				way: {unknown: expect.stringMatching(/declared was not found/)},
+				y: '7',
+			});
+		});
+	});
+
+	it('reads the items of an array in storage that a function was given', async () => {
+		await using(run('bidding'), build, async (session) => {
+			const step = await stepOn(session, at('first'));
+			expect(await session.read(step, 'all[0]')).toMatchObject({
+				value: '{ price: 21, size: 2 }',
+			});
+			await expect(session.read(step, 'all[1]')).rejects.toThrow(/1 items/);
+		});
+	});
+
+	it('names an error that only a library raises, in assembly', async () => {
+		expect(keccak256(toHex('ParsingFailed()')).slice(0, 10)).toBe('0x10182796');
+		await using(run('parse'), build, async (session) => {
+			expect(session.failure!.error).toMatch(/^ParsingFailed/);
+		});
+	});
+
+	it('writes a text in calldata as one in memory', async () => {
+		await using(run('say', ['{"a":1}']), build, async (session) => {
+			const view = await session.at(await stepOn(session, at('what')));
+			expect(shown(view.variables).what).toBe('"{\\"a\\":1}"');
+		});
+	});
+});
+
+describe('a contract that is not among the sources', () => {
+	const ERC20 = '18160ddd 70a08231 a9059cbb dd62ed3e 095ea7b3 23b872dd'.split(
+		' ',
+	);
+	const code = (selectors: string[]) =>
+		selectors.map((one) => `8063${one}14610000`).join('');
+	const having = (name: string, selectors: string[]) =>
+		({
+			compilations: [
+				{
+					contracts: [
+						{
+							name,
+							functions: Object.fromEntries(selectors.map((s) => [s, ''])),
+						},
+					],
+				},
+			],
+		}) as unknown as SoliditySources;
+	const own = ['11111111', '22222222', '33333333'];
+
+	it('is no other version of a token for being one', () => {
+		expect(
+			looksLike(having('MyToken', ERC20), code(ERC20), false),
+		).toBeUndefined();
+		expect(
+			looksLike(having('MyToken', ERC20), code([...ERC20, ...own]), false),
+		).toBeUndefined();
+	});
+
+	it('may be one of a contract it has nearly all the functions of', () => {
+		const sources = having('Game', [...ERC20, ...own]);
+		expect(looksLike(sources, code([...own, '44444444']), false)).toBe('Game');
+		expect(
+			looksLike(sources, code([own[0], '55555555']), false),
+		).toBeUndefined();
+	});
+});

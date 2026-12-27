@@ -235,9 +235,15 @@ export function readProject(options: ProjectOptions = {}): SoliditySources {
 
 /** Changes when Hardhat or forge has compiled something else. */
 export function stampOf(options: ProjectOptions = {}): string {
-	const {root = '.', artifacts = 'artifacts', out = 'out'} = options;
-	return [artifacts, out]
-		.flatMap((folder) => jsonFiles(resolve(root, folder, 'build-info')))
+	const {
+		root = '.',
+		artifacts = 'artifacts',
+		out = 'out',
+		cache = 'cache',
+	} = options;
+	// the artifacts too: they say which build they are of, and are written after it
+	return [artifacts, out, cache]
+		.flatMap((folder) => jsonFiles(resolve(root, folder)))
 		.map((file) => {
 			// it may be gone since it was listed
 			const {mtimeMs = 0, size = 0} =

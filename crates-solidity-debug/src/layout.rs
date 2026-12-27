@@ -320,6 +320,27 @@ pub fn ambiguous_types<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<String> 
     }
 }
 
+/// The names of all the types and contracts that are declared.
+pub fn declared_types<'a>(texts: impl Iterator<Item = &'a str>) -> std::collections::HashSet<String> {
+    let mut found = std::collections::HashSet::new();
+    for text in texts {
+        let mut before = "";
+        for (_, word) in words_of(text) {
+            if matches!(before, "struct" | "enum" | "type" | "contract" | "interface" | "library") {
+                found.insert(word.to_owned());
+            }
+            before = word;
+        }
+    }
+    found
+}
+
+/// Whether a type is one Solidity has.
+pub fn is_built_in(word: &str) -> bool {
+    let sized = |name: &str| word.strip_prefix(name).is_some_and(|size| size.bytes().all(|byte| byte.is_ascii_digit()));
+    sized("uint") || sized("int") || sized("bytes") || matches!(word, "address" | "payable" | "bool" | "string" | "function")
+}
+
 /// Where the block ends that opens after `from`.
 fn block_end(text: &str, from: usize) -> usize {
     let mut depth = 0_usize;
@@ -432,6 +453,9 @@ struct Invocation {
     mark: u32,
     /// The statement of the last step that has one.
     at: Option<u64>,
+    /// How high the stack was before a constant was read, whose place is where it is
+    /// declared: a statement can start with one.
+    before: Option<usize>,
 }
 
 pub const MISPLACED: &str = "this function has a variable whose place on the stack is not known, and so are those of the others";
@@ -451,7 +475,7 @@ impl Audit {
         // the functions that run in each call that runs, outermost call first
         let mut running: Vec<(usize, Vec<Invocation>)> = Vec::new();
         let mut next_frame = 0;
-        let outside = Invocation { function: None, height: 0, mark: 0, at: None };
+        let outside = Invocation { function: None, height: 0, mark: 0, at: None, before: None };
         for step in 0..trace.steps.len() {
             while running.last().is_some_and(|(frame, _)| frames[*frame].end_step <= step) {
                 running.pop();
@@ -481,13 +505,29 @@ impl Audit {
                 });
                 let within = table.partition_point(|(start, _)| *start <= place.offset).checked_sub(1).map(|index| table[index]);
                 let within = within.filter(|(_, end)| place.offset + place.length <= *end + 1).map(|(start, _)| start);
-                let height = view.stack().len();
+                let now = view.stack().len();
+                if within.is_none() && contract.function_for_location(place).is_none() {
+                    inside.before.get_or_insert(now);
+                }
+                let before = if within.is_some() { inside.before.take() } else { None };
                 if let Some(start) = within
                     && inside.at != Some(start)
                 {
                     let text = texts(&contract.name, place.source_id).unwrap_or_default();
                     let is_past = map.function_id(step).is_some_and(|id| is_past_loop(text, &contract.functions[id.function], start));
-                    let state = if is_past { State::Misplaced } else { check(map, step, start, height, *inside) };
+                    // The constant is the first thing the statement reads, or it was given to
+                    // a modifier, whose variable it now is.
+                    let mut height = now;
+                    let mut state = check(map, step, start, now, *inside);
+                    if let Some(before) = before
+                        && state == State::Misplaced
+                        && check(map, step, start, before, *inside) == State::Checked
+                    {
+                        (height, state) = (before, State::Checked);
+                    }
+                    if is_past {
+                        state = State::Misplaced;
+                    }
                     audit.marks.push(Mark { start, height, state });
                     inside.mark = audit.marks.len() as u32;
                 }
@@ -500,7 +540,7 @@ impl Audit {
                 // of the function too, and is before it is entered or after it is left.
                 let is_outside = inside.mark != 0 || inside.function != around;
                 if within.is_none() && around.is_some() && is_outside {
-                    audit.marks.push(Mark { start: u64::MAX, height, state: State::Left });
+                    audit.marks.push(Mark { start: u64::MAX, height: now, state: State::Left });
                     inside.mark = audit.marks.len() as u32;
                 }
             }
@@ -509,6 +549,9 @@ impl Audit {
             if view.op() == opcode::JUMP {
                 match contract.jump_marker_at_pc(view.pc()) {
                     JumpMarker::Call if step + 1 < trace.steps.len() => {
+                        if let Some(caller) = invocations.last_mut() {
+                            caller.before = None;
+                        }
                         let landing = trace.steps.step(step + 1);
                         let place = contract.location_at_pc(landing.pc());
                         invocations.push(Invocation {
@@ -517,6 +560,7 @@ impl Audit {
                             // a helper has no statement of its own, and runs for this one
                             mark: if contract.location_at_pc(landing.pc()).is_none() { mark } else { 0 },
                             at: None,
+                            before: None,
                         });
                     }
                     JumpMarker::Return if invocations.len() > 1 => {

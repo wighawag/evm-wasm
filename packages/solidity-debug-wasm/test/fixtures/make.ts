@@ -32,9 +32,13 @@ export async function makeFixtures() {
 		const compiled = await compile(
 			VERSION,
 			Object.fromEntries(
-				['Failures.sol', 'Variables.sol', 'Hard.sol', 'Other.sol'].map(
-					(file) => [`src/${file}`, readFileSync(at(file), 'utf8')],
-				),
+				[
+					'Failures.sol',
+					'Variables.sol',
+					'Hard.sol',
+					'Other.sol',
+					'Shapes.sol',
+				].map((file) => [`src/${file}`, readFileSync(at(file), 'utf8')]),
 			),
 			settings,
 		);
