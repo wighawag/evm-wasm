@@ -9,7 +9,7 @@ use soldb_core::{opcode, TraceCapabilities, TransactionTrace};
 use soldb_debugger::stepping::{ContractDebugInfo, JumpMarker, LocalsStatus, SourceCache, StepLocation, StepMap, VariableKind};
 use soldb_debugger::{
     error_abis, state_value, state_variables, ChainStorage, CodeGenerator, DebugValue, DebugValueStatus, ErrorRegistry,
-    SourceFunction, SourceParam, StateVariable, StorageLayout, StorageTape,
+    StateVariable, StorageLayout, StorageTape,
 };
 use soldb_ethdebug::metadata::{EthdebugInfo, Instruction, SourceLocation, SourceMapContext, SourceMapJump};
 use soldb_ethdebug::source_map::{build_pc_to_instruction_map, parse_srcmap};
@@ -146,6 +146,8 @@ pub struct Session {
     /// By call: its program, or why it has none.
     calls: Vec<CallProgram>,
     audit: Audit,
+    /// By program and source, as SolDB has it, where variables are shown.
+    texts: Vec<HashMap<u64, String>>,
 }
 
 /// What the page is told of a program besides what SolDB knows.
@@ -421,7 +423,7 @@ impl Session {
             wanted: RefCell::new(Vec::new()),
             step: Cell::new(0),
         };
-        Ok(Self { trace, frames, map, tape, errors, other_errors, storage, facts, calls, audit })
+        Ok(Self { trace, frames, map, tape, errors, other_errors, storage, facts, calls, audit, texts })
     }
 
     /// How many steps, and how it failed when it did.
@@ -723,7 +725,22 @@ impl Session {
     }
 
     fn proven(&self, step: usize) -> Vec<bool> {
-        origin::proven(&self.trace, &self.map, self.frames[self.call_at(step)].first_step, step, self.misplaced_modifier(step).is_none())
+        origin::proven(&self.trace, &self.map, self.frames[self.call_at(step)].first_step, step, self.parameter_count(step))
+    }
+
+    /// The text of the function that runs, from its declaration to its end.
+    fn text_of_function(&self, step: usize) -> Option<&str> {
+        let contract = self.map.contract_at_step(step)?;
+        let function = &contract.functions[self.map.function_id(step)?.function];
+        let text = self.texts.get(contract.name.parse::<usize>().ok()?)?.get(&function.source_id)?;
+        text.get(function.declaration_start as usize..function.body_end as usize)
+    }
+
+    /// How many parameters its text has. SolDB leaves out what it does not know.
+    fn parameter_count(&self, step: usize) -> Option<usize> {
+        let text = self.text_of_function(step)?;
+        let open = text.find(['(', '{'])?;
+        Some(if text[open..].starts_with('{') { 0 } else { layout::count_in(&text[open..]) })
     }
 
     /// Whether solc knows a variable that SolDB lists and that is not where it says: not one
@@ -750,43 +767,6 @@ impl Session {
         index.is_none_or(|index| self.proven(step).get(index) == Some(&true))
     }
 
-    /// Why the variables of a modifier are not where SolDB 0.4.8 reads them, when they
-    /// are not. It keeps the places a modifier had when it ran for another call, and
-    /// takes those of the outer call when a modifier runs inside itself.
-    fn misplaced_modifier(&self, step: usize) -> Option<&'static str> {
-        const WHY: &str = "this modifier ran for another call too, and its variables cannot be told from the other's";
-        let contract = self.map.contract_at_step(step)?;
-        let modifier = &contract.functions[self.map.function_id(step)?.function];
-        modifier.placeholder?;
-        let LocalsStatus::Inferred(variables) = self.map.locals_at(step) else { return None };
-        // declared, and placed: a modifier without variables has nothing to read
-        let first = variables.first()?.slot?;
-        let entered = self.entered(step);
-        let has_it = |entry: &&Entered| entry.function.is_some_and(|f| contract.functions[f].modifiers.contains(&modifier.name));
-        if entered.iter().filter(has_it).count() > 1 {
-            return Some(WHY);
-        }
-        let Some(call) = entered.iter().rev().find(has_it) else { return Some(WHY) };
-        let function = &contract.functions[call.function?];
-        if function.modifiers.iter().filter(|name| **name == modifier.name).count() > 1 {
-            return Some("this function has this modifier more than once, and its variables cannot be told apart");
-        }
-        // solc puts them right above the parameters and the results of the function, and
-        // the variables of the modifiers before it
-        let mut due = call.height + function.returns.len();
-        for name in function.modifiers.iter().take_while(|name| **name != modifier.name) {
-            let named = |candidate: &&SourceFunction| candidate.placeholder.is_some() && candidate.name == *name;
-            if contract.functions.iter().filter(named).count() > 1 {
-                return Some("another contract has a modifier of the name of one that runs before this one, and they cannot be told apart");
-            }
-            let before = contract.functions.iter().find(named)?;
-            let placeholder = before.placeholder?;
-            due += before.params.iter().map(slots).sum::<usize>();
-            due += before.locals.iter().filter(|l| l.declaration.start < placeholder && l.scope.contains(placeholder)).count();
-        }
-        (first != due).then_some(WHY)
-    }
-
     /// The functions entered in this call and not left, by solc's marks on its jumps.
     fn entered(&self, step: usize) -> Vec<Entered> {
         let Some(contract) = self.map.contract_at_step(step) else { return Vec::new() };
@@ -804,7 +784,6 @@ impl Session {
                     let place = contract.location_at_pc(landing.pc());
                     entered.push(Entered {
                         function: place.and_then(|place| contract.function_for_location(&place)),
-                        height: landing.stack().len(),
                     });
                 }
                 JumpMarker::Return => {
@@ -931,10 +910,15 @@ impl Session {
         let function = &contract.functions[self.map.function_id(step)?.function];
         let names = function.params.iter().map(|p| &p.name).chain(function.returns.iter().chain(&function.locals).map(|l| &l.name));
         if !names.into_iter().any(|declared| self.real(step, declared) == name) {
-            return None;
+            let given = self.facts_at(step).map_or(name, |facts| facts.renames.given(name));
+            let is_missed = self.text_of_function(step).is_some_and(|text| layout::declares(text, given));
+            return is_missed.then(|| "it is a variable of this function, of a kind that is not shown".to_owned());
         }
         let why = self.facts_at(step).and_then(|facts| facts.no_variables.clone());
-        why.or_else(|| self.hidden(step).map(str::to_owned))
+        why.or_else(|| self.hidden(step).map(str::to_owned)).or_else(|| match self.map.locals_at(step) {
+            LocalsStatus::Unavailable(why) => Some(why.to_owned()),
+            LocalsStatus::Inferred(_) => None,
+        })
     }
 
     /// The step that shows best why a call ended at `last`: code that solc shares between
@@ -1026,10 +1010,9 @@ impl Session {
 
 const JUMPI: u8 = 0x57;
 
-/// A function that was entered, and how high the stack was then: its parameters are on top.
+/// A function that was entered.
 struct Entered {
     function: Option<usize>,
-    height: usize,
 }
 
 fn is_zero(address: &str) -> bool {
@@ -1094,13 +1077,6 @@ fn is_key_of(mapping: &str, key: &str) -> bool {
         return hex.is_some_and(|hex| hex.len() <= 40);
     }
     true
-}
-
-/// The words of the stack a parameter takes.
-fn slots(parameter: &SourceParam) -> usize {
-    let is_dynamic = matches!(parameter.ty.as_str(), "bytes" | "string") || parameter.ty.ends_with("[]");
-    let takes_two = parameter.location.as_deref() == Some("calldata") && is_dynamic || parameter.ty.starts_with("function");
-    if takes_two { 2 } else { 1 }
 }
 
 /// What a number of fewer than 256 bits holds, when its word holds more. `None` when it

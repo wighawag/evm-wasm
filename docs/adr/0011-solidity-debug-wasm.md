@@ -20,9 +20,9 @@
 
 **No value it is not sure of.** solc says nothing about where its variables are, so SolDB works it out from how solc generates code. That holds without the optimizer, and without two of its passes, `cse` and `deduplicate`. With either, or with `viaIR`, no variable is shown. The build's settings decide, not a guess about the code.
 
-**A variable is shown only where the recording proves its place** (`origin.rs`). SolDB works out from the source where each variable is, and there is always a declaration it does not count, and all that is declared after it is then read from the wrong place. But solc takes the place of each variable with an instruction whose source is the declaration of that variable, and leaves it there until its scope ends. The recording says which step filled each place of the stack last. So the place SolDB gives is right when the step that filled it is the one of that declaration, and whatever is anywhere else was filled by something else. The two do not depend on each other, and a variable is said to be unknown where they disagree. Parameters have no such instruction: they are what was on top when the function was entered, and those of a modifier or of a constructor are counted from there.
+**A variable is shown only where the recording proves its place** (`origin.rs`). SolDB works out from the source where each variable is, and there is always a declaration it does not count, and all that is declared after it is then read from the wrong place. But solc takes the place of each variable with an instruction whose source is the declaration of that variable, and leaves it there until its scope ends. The recording says which step filled each place of the stack last. So the place SolDB gives is right when the step that filled it is the one of that declaration, and whatever is anywhere else was filled by something else. The two do not depend on each other, and a variable is said to be unknown where they disagree. Parameters have no such instruction: they are what was on top when the function was entered, and those of a modifier are what the header of the function gave right before the modifier started. Nothing is counted from the source, since SolDB counts too, and two who count the same way are wrong together: a first version did that for modifiers, and a review broke it at once.
 
-Before this there was a rule for each way to be wrong that was known, by the height of the stack when a statement starts. Four reviews each found one more. The proof replaced the rules, shows more than they did, and none of the shapes that had been found is wrong with it.
+Before this there was a rule for each way to be wrong that was known, by the height of the stack when a statement starts. Four reviews each found one more. The proof replaced the rules, shows more than they did, and none of the shapes that had been found is wrong with it. `test/values/places.ts` has the contracts that were written to break it.
 
 It proves the place, not how a value is read there: a type under another name, or memory that assembly left as it was. Those are separate checks. It takes solc's source map as right, and does not hold for `viaIR`.
 
@@ -38,6 +38,6 @@ It proves the place, not how a value is read there: a type under another name, o
 
 ## Consequences
 
-- 232 kB gzipped, loaded apart from the engines.
+- 234 kB gzipped, loaded apart from the engines.
 - The whole recording must be in memory: SolDB has no windows. 1.3 million steps took 484 MB in the prototype, so `fromNode` refuses very long transactions from ordinary nodes.
 - CI downloads solc for one job. Nothing else needs a compiler: the contracts of the other tests are committed compiled.

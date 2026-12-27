@@ -376,6 +376,52 @@ pub fn words_of(text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
+/// How many things a list in brackets has, at the start of a text.
+pub fn count_in(text: &str) -> usize {
+    let (mut depth, mut count, mut is_empty) = (0_usize, 1, true);
+    for byte in text.bytes() {
+        match byte {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b',' if depth == 1 => count += 1,
+            _ => {}
+        }
+        if depth == 0 {
+            break;
+        }
+        is_empty &= depth == 1 && (byte == b'(' || byte.is_ascii_whitespace());
+    }
+    if is_empty { 0 } else { count }
+}
+
+/// Whether the text of a function declares a name as a pointer to a mapping or as a
+/// function, which SolDB does not list. What comes before the name says so.
+pub fn declares(text: &str, name: &str) -> bool {
+    let bytes = text.as_bytes();
+    words_of(text).filter(|(_, word)| *word == name).any(|(at, _)| {
+        let before = text[..at].trim_end();
+        let last = before.rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or_default();
+        if !last.is_empty() {
+            return matches!(last, "storage" | "memory" | "calldata" | "internal" | "external" | "pure" | "view" | "payable");
+        }
+        // `function (uint a) f`, `returns (uint a) f`
+        let mut depth = 0_usize;
+        for index in (0..before.len()).rev() {
+            match bytes[index] {
+                b')' => depth += 1,
+                b'(' if depth == 1 => {
+                    let head = text[..index].trim_end();
+                    return head.ends_with("function") || head.ends_with("returns");
+                }
+                b'(' => depth = depth.saturating_sub(1),
+                _ if depth == 0 => return false,
+                _ => {}
+            }
+        }
+        false
+    })
+}
+
 /// Where the statement ends that starts at `from`: one past its last byte.
 fn end_of(bytes: &[u8], from: usize) -> usize {
     let skip = |mut at: usize| {

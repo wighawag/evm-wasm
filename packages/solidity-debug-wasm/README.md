@@ -96,6 +96,7 @@ Not shown, and it says so:
 
 - a variable while the line that declares it runs;
 - a variable whose place on the stack the recording does not confirm, such as those declared after a slice of the calldata, a mapping, or an unnamed result of a `try`;
+- what a modifier was given, when that or the first thing it does is a constant and the recording does not tell which is which, and the variables of a modifier that a function has twice;
 - a struct, or an array of structs, strings or bytes, in calldata, and a struct in storage that an external library was given;
 - transient state variables, which are not listed at all.
 
