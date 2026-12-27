@@ -66,7 +66,18 @@ It warns when a debugger will not be able to show something, and says what to ch
 
 ## What it shows, and what it does not
 
-A wrong value is worse than none, so it shows no value it is not sure of, and says why.
+A wrong value is worse than none. So a local, a result or a parameter is shown only where the recording confirms its place on the stack, and is said to be unknown, with the reason, everywhere else.
+
+**Confirmed by the recording**, at every step:
+
+- the place of a local or a result: the instruction that filled it last is the one solc reserves that variable with;
+- the place of the parameters of a function, and of the contract's own constructor: they end where the stack was when its body was entered. Their number comes from the source and their size from their types, so this is weaker than the first.
+
+**Not confirmed, only tested** (see "How it is checked"): how a value is read once its place is known, state variables (their places are those of the compiler's `storageLayout`), the line, the line that failed, and the reason. A fault there would show something wrong as if it were certain. The confirmation itself takes the compiler's source map as right.
+
+**Never shown**: what a modifier or the constructor of a base contract was given, and the locals and parameters of a build with `viaIR`, with the optimizer passes `cse` or `deduplicate`, or of a solc outside 0.8.20 to 0.9.
+
+What each build gives:
 
 | build                                     | lines, calls, errors                      | state variables | locals and parameters |
 | ----------------------------------------- | ----------------------------------------- | --------------- | --------------------- |
