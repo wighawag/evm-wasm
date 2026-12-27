@@ -276,6 +276,18 @@ describe('what cannot be known is not guessed', () => {
 		);
 	});
 
+	it('says when the sources look older than the contract', async () => {
+		const build = builds.plain;
+		const {ran} = run(build, ARGS);
+		// the same contract, compiled with other settings
+		const {sources} = builds.debug;
+		await using(ran, {sources}, async (session) => {
+			const view = await session.at(session.failure!.step);
+			expect(view.noSource).toMatch(/looks like another version of Store/);
+			expect(view.place).toBeUndefined();
+		});
+	});
+
 	it('shows no storage it could not read', async () => {
 		const {ran} = run(builds.plain, ARGS);
 		const blind = {

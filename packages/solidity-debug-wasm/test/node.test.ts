@@ -232,6 +232,59 @@ describe('what a node leaves out', () => {
 	});
 });
 
+describe('what the caller can ask', () => {
+	const node = captured('hardhat');
+
+	it('refuses a node of another chain, by its name', async () => {
+		const request: Request = async (call) =>
+			call.method === 'eth_chainId' ? '0x7a69' : replay(node)(call);
+		await expect(
+			fromNode(request, node.failed, {chainId: 1}),
+		).rejects.toMatchObject({
+			problem: 'other-chain',
+			message: expect.stringMatching(/chain 31337.*chain 1$/),
+		});
+		await fromNode(request, node.failed, {chainId: 31337});
+	});
+
+	it('stops at once, and asks nothing more', async () => {
+		for (const last of [
+			'eth_getTransactionByHash',
+			'web3_clientVersion',
+			'debug_traceTransaction',
+		]) {
+			const stopping = new AbortController();
+			const asked: string[] = [];
+			const given: unknown[] = [];
+			const request: Request = async (call, options) => {
+				asked.push(call.method);
+				given.push(options?.signal);
+				if (call.method !== last) return replay(node)(call);
+				stopping.abort();
+				// an answer that never comes
+				return new Promise(() => {});
+			};
+			await expect(
+				fromNode(request, node.failed, {signal: stopping.signal}),
+			).rejects.toMatchObject({name: 'AbortError'});
+			expect(asked.at(-1)).toBe(last);
+			expect(given.at(-1)).toBe(stopping.signal);
+		}
+	});
+
+	it('stops while a session opens', async () => {
+		const recorded = await fromNode(replay(node), node.failed);
+		const stopping = new AbortController();
+		const opening = openSession(recorded, {
+			wasm,
+			sources: () => new Promise(() => {}),
+			signal: stopping.signal,
+		});
+		setTimeout(() => stopping.abort(), 10);
+		await expect(opening).rejects.toMatchObject({name: 'AbortError'});
+	});
+});
+
 describe('webevm', () => {
 	it.each(['bytes', 'hex'])(
 		'reads its recording as it is, as %s',

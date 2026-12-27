@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	statSync,
 	writeFileSync,
 } from 'node:fs';
 import {basename, isAbsolute, join, relative, resolve, sep} from 'node:path';
@@ -232,6 +233,20 @@ export function readProject(options: ProjectOptions = {}): SoliditySources {
 	);
 }
 
+/** Changes when Hardhat or forge has compiled something else. */
+export function stampOf(options: ProjectOptions = {}): string {
+	const {root = '.', artifacts = 'artifacts', out = 'out'} = options;
+	return [artifacts, out]
+		.flatMap((folder) => jsonFiles(resolve(root, folder, 'build-info')))
+		.map((file) => {
+			// it may be gone since it was listed
+			const {mtimeMs = 0, size = 0} =
+				statSync(file, {throwIfNoEntry: false}) ?? {};
+			return `${file} ${mtimeMs} ${size}`;
+		})
+		.join('\n');
+}
+
 /** What a debugger will not be able to show, and what to change. One line each. */
 export function warningsOf(sources: SoliditySources): string[] {
 	const warnings: string[] = [];
@@ -283,9 +298,14 @@ export function writeSources(
 	{folder, inProduction = false}: WriteOptions,
 ): void {
 	mkdirSync(folder, {recursive: true});
-	writeFileSync(join(folder, 'sources.json'), JSON.stringify(sources));
+	// A development server reloads the page when a file is written, the same or not.
+	const write = (file: string, content: string) => {
+		if (!existsSync(file) || readFileSync(file, 'utf8') !== content)
+			writeFileSync(file, content);
+	};
+	write(join(folder, 'sources.json'), JSON.stringify(sources));
 	const load = `() => import('./sources.json').then((file) => file.default)`;
-	writeFileSync(
+	write(
 		join(folder, 'index.js'),
 		inProduction
 			? `// Written by solidity-debug-sources --in-production: production builds hold the sources.
@@ -298,7 +318,7 @@ export const sources = import.meta.env?.DEV
 	: undefined;
 `,
 	);
-	writeFileSync(
+	write(
 		join(folder, 'index.d.ts'),
 		`import type {SoliditySources} from 'solidity-debug-wasm';
 export declare const sources: (() => Promise<SoliditySources>) | undefined;

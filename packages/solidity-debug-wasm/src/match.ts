@@ -76,6 +76,32 @@ export function filesOf(sourceMap: string): Set<string> {
 /** The versions of solc whose variables the value test has checked. */
 const CHECKED = /^0\.(8\.([2-9]\d|\d{3,})|9\.\d+)(\D|$)/;
 
+/**
+ * The contract that code seems to be another version of: one whose functions are nearly
+ * all in it. For words, and never to show its source.
+ */
+export function looksLike(
+	sources: SoliditySources,
+	ran: string,
+	isCreation: boolean,
+): string | undefined {
+	if (isCreation) return undefined;
+	let found: {name: string; count: number} | undefined;
+	for (const {contracts} of sources.compilations)
+		for (const {name, functions} of contracts) {
+			const selectors = Object.keys(functions ?? {});
+			// `PUSH4 selector`, as the start of a contract compares them
+			const count = selectors.filter((one) => ran.includes(`63${one}`)).length;
+			if (
+				count >= 3 &&
+				count >= 0.75 * selectors.length &&
+				count > (found?.count ?? 0)
+			)
+				found = {name, count};
+		}
+	return found?.name;
+}
+
 /** Two builds may hold one contract twice. */
 function saysTheSame(a: Match, b: Match): boolean {
 	// only the files its code is from: another build may have others too

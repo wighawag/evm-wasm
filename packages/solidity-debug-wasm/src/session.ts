@@ -1,5 +1,6 @@
 import {digits, type Hex} from './hex.js';
-import {findContract, trustOf} from './match.js';
+import {findContract, looksLike, trustOf} from './match.js';
+import {stoppable} from './node.js';
 import {compile, Instance, type WasmSource} from './module.js';
 import {checkSources, type SoliditySources} from './sources.js';
 
@@ -41,6 +42,8 @@ export interface OpenOptions {
 	/** `solidity-debug-wasm/solidity_debug.wasm`, in any form that can be loaded. */
 	wasm: WasmSource;
 	sources?: FindSources;
+	/** Stops it. What it took is given back. */
+	signal?: AbortSignal;
 }
 
 /** A place in a source file. Lines and columns start at 1. */
@@ -226,8 +229,12 @@ export async function openSession(
 	recorded: Recorded,
 	options: OpenOptions,
 ): Promise<Session> {
-	const instance = await Instance.create(await compile(options.wasm));
+	const {signal} = options;
+	const within = <T>(promise: Promise<T>) =>
+		signal ? stoppable(promise, signal) : promise;
+	const instance = await Instance.create(await within(compile(options.wasm)));
 	try {
+		signal?.throwIfAborted();
 		const {calls} = instance.call('load', recorded.recording) as {
 			calls: CallMade[];
 		};
@@ -252,24 +259,30 @@ export async function openSession(
 			}
 			return code;
 		};
-		const ran: (CodeThatRan | undefined)[] = await Promise.all(
-			calls.map(async ({to, steps, codeAddress, initCode}) => {
-				if (steps === 0) return undefined;
-				if (initCode !== undefined)
-					return {address: to ?? undefined, code: initCode, isCreation: true};
-				return {
-					address: codeAddress!,
-					code: await codeAt(codeAddress!),
-					isCreation: false,
-				};
-			}),
+		const ran: (CodeThatRan | undefined)[] = await within(
+			Promise.all(
+				calls.map(async ({to, steps, codeAddress, initCode}) => {
+					if (steps === 0) return undefined;
+					if (initCode !== undefined)
+						return {address: to ?? undefined, code: initCode, isCreation: true};
+					return {
+						address: codeAddress!,
+						code: await codeAt(codeAddress!),
+						isCreation: false,
+					};
+				}),
+			),
 		);
 		const {sources: find} = options;
 		const once = new Map<string, CodeThatRan>();
 		for (const one of ran) if (one) once.set(one.code + one.isCreation, one);
 		const sources =
 			typeof find === 'function'
-				? await find([...once.values()].filter(({code}) => code !== '0x'))
+				? await within(
+						Promise.resolve(
+							find([...once.values()].filter(({code}) => code !== '0x')),
+						),
+					)
 				: find;
 		const described = describe(ran, sources && checkSources(sources));
 		const opening = JSON.stringify(described);
@@ -314,7 +327,12 @@ function describe(
 		if (digits(code) === '') return 'its code is not known';
 		if (!sources) return 'no sources were given';
 		const match = findContract(sources, digits(code), isCreation);
-		if (match === 'none') return 'its source is not among those given';
+		if (match === 'none') {
+			const older = looksLike(sources, digits(code), isCreation);
+			return older
+				? `its code is not the one the sources are of. It looks like another version of ${older}, compiled before or after: write the sources again`
+				: 'its source is not among those given';
+		}
 		if (match === 'several') return 'several contracts have this code';
 		const {contract, compilation} = match;
 		const {noVariables, approximate} = trustOf(compilation);

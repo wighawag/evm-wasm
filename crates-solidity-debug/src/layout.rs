@@ -71,8 +71,33 @@ pub fn readable(source: &str) -> String {
             }
         }
     }
+    // Nothing a person writes is nested so deep, and what is made to be takes minutes to
+    // read. Its lines are shown, and nothing else is known of it.
+    if deepest(&bytes) > DEEPEST {
+        for byte in &mut bytes {
+            if *byte != b'\n' && *byte != b'\r' {
+                *byte = b' ';
+            }
+        }
+    }
     rename(&mut bytes);
     String::from_utf8(bytes).unwrap_or_else(|_| source.to_owned())
+}
+
+const DEEPEST: usize = 128;
+
+fn deepest(bytes: &[u8]) -> usize {
+    let mut depth = 0_usize;
+    let mut most = 0;
+    for byte in bytes {
+        match byte {
+            b'{' | b'(' | b'[' => depth += 1,
+            b'}' | b')' | b']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        most = most.max(depth);
+    }
+    most
 }
 
 /// Gives variables another name where theirs is a keyword to SolDB. The fields of a

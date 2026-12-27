@@ -6,10 +6,14 @@ import {digits, toBytes, type Hex} from './hex.js';
 import {recordingOf, type StructLog, type TracedCall} from './recording.js';
 import type {Recorded} from './session.js';
 
-export type Request = (args: {
-	method: string;
-	params?: unknown[];
-}) => Promise<unknown>;
+/**
+ * `signal` is there for a `request` that can stop a download with it. EIP-1193 has no such
+ * thing, so one that takes no notice of it will do.
+ */
+export type Request = (
+	args: {method: string; params?: unknown[]},
+	options?: {signal?: AbortSignal},
+) => Promise<unknown>;
 
 export interface NodeOptions {
 	/**
@@ -21,6 +25,10 @@ export interface NodeOptions {
 	stepsWithMemory?: number;
 	/** Past this many steps it is refused. */
 	mostSteps?: number;
+	/** Stops it: nothing more is asked, and what is under way is not waited for. */
+	signal?: AbortSignal;
+	/** The chain the transaction is on. A node of another one is refused. */
+	chainId?: number;
 }
 
 /** Why a node could not show a transaction. */
@@ -33,6 +41,8 @@ export type TraceProblem =
 	| 'too-large'
 	/** It does not know this transaction, or it is not mined. */
 	| 'not-found'
+	/** It is a node of another chain. */
+	| 'other-chain'
 	| 'failed';
 
 export class TraceError extends Error {
@@ -51,8 +61,11 @@ export const RECORDING_TRACER = 'webevmRecordingTracer';
 /** evm2-wasm's `outcomeFormatVersion` whose recordings are read. */
 const RECORDING_FORMAT = 7;
 
-const WITH_MEMORY = 60_000;
-const MOST_STEPS = 400_000;
+// Measured on a game's steps, in Chromium: 40,000 with their memory are 229 MB of text and
+// take 557 MB of heap, 200,000 without are 192 MB and take 367. It is the memory of a
+// phone that sets these, not the time: 4 seconds, with the processor slowed 4 times.
+const WITH_MEMORY = 25_000;
+const MOST_STEPS = 200_000;
 /** A step costs at least a few units of gas, on average more: fewer than this is safe. */
 const GAS_FOR_MEMORY = 500_000;
 
@@ -73,8 +86,12 @@ interface Steps {
 const messageOf = (error: unknown) =>
 	String((error as {message?: unknown})?.message ?? error);
 
+/** What a signal gives when it is aborted without a reason of its own. */
+const isStop = (error: unknown) =>
+	(error as {name?: unknown} | null)?.name === 'AbortError';
+
 function problemOf(error: unknown): TraceError {
-	if (error instanceof TraceError) return error;
+	if (error instanceof TraceError || isStop(error)) return error as TraceError;
 	const message = messageOf(error);
 	const {code} = (error ?? {}) as {code?: unknown};
 	if (
@@ -101,14 +118,47 @@ function problemOf(error: unknown): TraceError {
 	);
 }
 
+type Ask = <T>(method: string, ...params: unknown[]) => Promise<T>;
+
+/** Asks, for as long as nobody stops it. */
+function asking(request: Request, {signal}: NodeOptions): Ask {
+	return <T>(method: string, ...params: unknown[]) => {
+		signal?.throwIfAborted();
+		const answer = request({method, params}, {signal}) as Promise<T>;
+		return signal ? stoppable(answer, signal) : answer;
+	};
+}
+
+/** Settles as `promise` does, or as soon as `signal` is aborted. */
+export function stoppable<T>(promise: Promise<T>, signal: AbortSignal) {
+	return new Promise<T>((resolve, reject) => {
+		const stop = () => reject(signal.reason);
+		if (signal.aborted) stop();
+		signal.addEventListener('abort', stop, {once: true});
+		promise
+			.then(resolve, reject)
+			.finally(() => signal.removeEventListener('abort', stop));
+	});
+}
+
+async function checkChain(ask: Ask, {chainId}: NodeOptions) {
+	if (chainId === undefined) return;
+	const found = Number(await ask<Hex>('eth_chainId'));
+	if (found !== chainId)
+		throw new TraceError(
+			'other-chain',
+			`this node is of chain ${found}, and the transaction is on chain ${chainId}`,
+		);
+}
+
 /** A mined transaction, by its hash. */
 export async function fromNode(
 	request: Request,
 	hash: Hex,
 	options: NodeOptions = {},
 ): Promise<Recorded> {
-	const ask = <T>(method: string, ...params: unknown[]) =>
-		request({method, params}) as Promise<T>;
+	const ask = asking(request, options);
+	await checkChain(ask, options);
 	const transaction = await ask<Transaction | null>(
 		'eth_getTransactionByHash',
 		hash,
@@ -190,8 +240,8 @@ export async function fromCall(
 	block: string = 'latest',
 	options: NodeOptions = {},
 ): Promise<Recorded> {
-	const ask = <T>(method: string, ...params: unknown[]) =>
-		request({method, params}) as Promise<T>;
+	const ask = asking(request, options);
+	await checkChain(ask, options);
 	// one block for all that is asked, however long it takes
 	let at = block;
 	if (block === 'latest') at = await ask<Hex>('eth_blockNumber');
@@ -273,11 +323,13 @@ async function record(
 	// webevm-node says its name. In a page webevm has no name to give, and no other node
 	// a page talks to directly does without one.
 	const client = await ask<string>('web3_clientVersion').catch(() => '');
+	options.signal?.throwIfAborted();
 	if (!client || /^webevm/i.test(String(client))) {
 		const answer = await trace<{events?: Uint8Array | Hex; format?: number}>({
 			tracer: RECORDING_TRACER,
 		}).catch((error) => {
 			// an older webevm, or not webevm: it may serve the standard format
+			options.signal?.throwIfAborted();
 			if (!client || /not supported/.test(messageOf(error))) return undefined;
 			throw problemOf(error);
 		});
@@ -296,6 +348,7 @@ async function record(
 		const calls = await trace<TracedCall & {gasUsed?: Hex}>({
 			tracer: 'callTracer',
 		}).catch((error) => {
+			options.signal?.throwIfAborted();
 			if (problemOf(error).problem === 'no-traces') throw error;
 			return undefined;
 		});

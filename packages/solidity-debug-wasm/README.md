@@ -42,7 +42,11 @@ There is no page here, only what one needs. **Names, values and errors come from
 | anvil          | start it with `--steps-tracing`. Without it there are no steps, and the error says so         |
 | a live network | works where `debug_traceTransaction` is served                                                |
 
-The standard format repeats the stack and the memory at each step: 27 MB for a transaction of 6,322 steps. So past `stepsWithMemory` steps (60,000) the memory is left out, which `session.notes` says, and past `mostSteps` (400,000) it is refused. A `TraceError` says why a node could not answer, in `problem`.
+The standard format repeats the stack and the memory at each step: 27 MB for a transaction of 6,322 steps. So past `stepsWithMemory` steps (25,000) the memory is left out, which `session.notes` says, and past `mostSteps` (200,000) it is refused. Both are set by memory: 200,000 steps are about 190 MB of text and 370 MB of heap. They do not apply to webevm.
+
+A `TraceError` says why a node could not answer, in `problem`. `chainId` refuses a node of another chain, and `signal` stops it all. A `request` gets that signal as its second argument, and can stop its download with it.
+
+**Give it the `request` of your app's own node, not that of the user's wallet**: a wallet may refuse the methods that trace, or ask the user about them.
 
 For anything else, give a `Recorded`: a recording of [evm2-wasm](https://github.com/wighawag/evm-wasm/tree/main/packages/evm2-wasm#readme) with its steps, stack, memory, storage and return data, and two functions that read code and storage. `recordingOf` makes a recording from standard steps.
 
@@ -54,7 +58,9 @@ For anything else, give a `Recorded`: a recording of [evm2-wasm](https://github.
 solidity-debug-sources --root contracts --output src/generated/solidity-debug
 ```
 
-reads what Hardhat or forge compiled, and writes `sources.json` and a module that loads it. **A production build by Vite has none of it**, unless you pass `--in-production`: the module reads `import.meta.env.DEV`, which Vite sets from `NODE_ENV` (a build with `NODE_ENV=test` counts as development). That is tested with Vite alone. Another bundler may still write the file out, unused, so look for it in what you publish. It warns when a debugger will not be able to show something, and says what to change. `solidity-debug-wasm/files` has the same as functions, for Node.
+reads what Hardhat or forge compiled, and writes `sources.json` and a module that loads it. **A production build by Vite has none of it**, unless you pass `--in-production`: the module reads `import.meta.env.DEV`, which Vite sets from `NODE_ENV` (a build with `NODE_ENV=test` counts as development). That is tested with Vite alone. Another bundler may still write the file out, unused, so look for it in what you publish. With `--watch` it writes them again each time something is compiled. When a contract that ran is not the one the sources are of, the debugger says that they look older or newer.
+
+It warns when a debugger will not be able to show something, and says what to change. `solidity-debug-wasm/files` has the same as functions, for Node.
 
 `solidity-debug-wasm/sources` makes the same format in a browser: `sourcesOfSolc`, `sourcesOfHardhat`, `sourcesOfForge`, `sourcesOfSourcify`, and `mergeSources`.
 
@@ -95,7 +101,13 @@ Not shown, and it says so:
 - a struct or an array of structs in calldata, and a struct in storage that an external library was given;
 - transient state variables, which are not listed at all.
 
-`pnpm test:values` checks the variables and the state of the first two rows. It generates contracts that log their own variables, on solc 0.8.20 to 0.9.0, and compares what is shown with what they said. Older versions have no variables.
+## How it is checked
+
+`pnpm test:values` generates contracts that log their own variables, on solc 0.8.20 to 0.9.0, without the optimizer and with the settings above, and compares what is shown with what they said.
+
+It covers locals, parameters, results, state variables, structs, arrays, strings, modifiers, libraries, inheritance, proxies, constructors, loops, `try`, `unchecked` and assembly, at the start of a line. It does not cover the middle of a line, function names, lines, reasons of a failure, the usual optimizer, `viaIR`, transient state variables, or what a node leaves out of its trace. Other tests hold cases of most of these, each found by a review. `viaIR` and the usual optimizer have a few, and transient state variables none.
+
+A trace comes from a node and sources from a registry, so neither is trusted: `test/hostile.test.ts` damages both, and what comes of it is an error or a session that answers, and soon.
 
 ## Size
 

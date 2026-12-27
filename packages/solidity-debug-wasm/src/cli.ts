@@ -7,6 +7,7 @@ import {
 	readForge,
 	readHardhat,
 	readProject,
+	stampOf,
 	warningsOf,
 	writeSources,
 } from './files.js';
@@ -22,6 +23,7 @@ for a debugger to load: sources.json, and a module that loads it in development.
   --cache <folder>      forge's cache (default: cache)
   --from <tool>         hardhat or forge (default: the one that is there)
   -o, --output <folder> where to write (default: generated/solidity-debug)
+  -w, --watch           write them again each time something is compiled
   --in-production       let production builds hold the sources too, for anyone to read
   -h, --help            this
 `;
@@ -36,6 +38,7 @@ try {
 			from: {type: 'string'},
 			output: {type: 'string', short: 'o'},
 			'in-production': {type: 'boolean'},
+			watch: {type: 'boolean', short: 'w'},
 			help: {type: 'boolean', short: 'h'},
 		},
 	});
@@ -47,22 +50,48 @@ try {
 		const readers = {hardhat: readHardhat, forge: readForge};
 		if (from !== undefined && !Object.hasOwn(readers, from))
 			throw new Error(`--from is hardhat or forge, not ${from}`);
-		const sources = from
-			? readers[from as keyof typeof readers](options)
-			: readProject(options);
-		if (!sources) throw new Error(`${from} compiled nothing in ${root}`);
 		const folder = values.output ?? join(root, 'generated', 'solidity-debug');
-		writeSources(sources, {folder, inProduction: values['in-production']});
-		const contracts = sources.compilations.reduce(
-			(sum, {contracts: {length}}) => sum + length,
-			0,
-		);
-		const size = statSync(join(folder, 'sources.json')).size;
-		console.log(
-			`${folder}: ${contracts} contracts, ${(size / 1e6).toFixed(1)} MB`,
-		);
-		for (const warning of warningsOf(sources))
-			console.warn(`warning: ${warning}`);
+		const write = () => {
+			const sources = from
+				? readers[from as keyof typeof readers](options)
+				: readProject(options);
+			if (!sources) throw new Error(`${from} compiled nothing in ${root}`);
+			writeSources(sources, {folder, inProduction: values['in-production']});
+			const contracts = sources.compilations.reduce(
+				(sum, {contracts: {length}}) => sum + length,
+				0,
+			);
+			const size = statSync(join(folder, 'sources.json')).size;
+			console.log(
+				`${folder}: ${contracts} contracts, ${(size / 1e6).toFixed(1)} MB`,
+			);
+			for (const warning of warningsOf(sources))
+				console.warn(`warning: ${warning}`);
+		};
+		if (values.watch) {
+			let written: string | undefined;
+			let seen: string | undefined;
+			const look = () => {
+				const stamp = stampOf(options);
+				// twice the same: the compiler is done writing
+				if (stamp !== written && stamp === seen) {
+					written = stamp;
+					try {
+						write();
+					} catch (error) {
+						console.error(
+							`solidity-debug-sources: ${(error as Error).message}`,
+						);
+					}
+				}
+				seen = stamp;
+			};
+			look();
+			look();
+			setInterval(look, 500);
+		} else {
+			write();
+		}
 	}
 } catch (error) {
 	console.error(`solidity-debug-sources: ${(error as Error).message}`);

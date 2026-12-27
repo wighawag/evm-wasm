@@ -28,6 +28,8 @@
 
 **A test that judges it**, `test:values`: random contracts log each variable they have, and what is shown at that step must be the same. It passed while two reviews found wrong values, each in a shape its generator did not make. It makes them now, and `test/hard.test.ts` holds them by name, and looks at every step where the generator looks at the start of a line. A new way to be wrong is to be added to both.
 
+**Neither the node nor the registry is trusted.** What they say is read by code that can fail: a trap in the module is an error of that session, whose instance is dropped. A source nested deeper than a person writes is shown and not analysed, since reading it takes time that grows with its square.
+
 **The sources are a format of this package**, not of a build tool: the texts once, and per contract its code, source map, storage layout and errors. The maker of that file is here too, so the two cannot disagree. It leaves production builds without sources unless asked, as they hold the whole source of an app's contracts.
 
 ## Consequences

@@ -3,6 +3,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -13,6 +14,7 @@ import {
 	readForge,
 	readHardhat,
 	readProject,
+	stampOf,
 	warningsOf,
 	writeSources,
 } from '../src/files.js';
@@ -187,6 +189,24 @@ const sources = (
 			},
 		],
 	}) as unknown as SoliditySources;
+
+describe('a project that is compiled again', () => {
+	it('has another stamp, and is not written when nothing changed', () => {
+		const file = 'artifacts/build-info/a.json';
+		const root = project({[file]: {a: 1}});
+		const before = stampOf({root});
+		expect(stampOf({root})).toBe(before);
+		writeFileSync(join(root, file), '{"a": 22}');
+		expect(stampOf({root})).not.toBe(before);
+		const folder = join(root, 'generated');
+		writeSources(sources({}), {folder});
+		const written = statSync(join(folder, 'sources.json'));
+		writeSources(sources({}), {folder});
+		expect(statSync(join(folder, 'sources.json')).mtimeMs).toBe(
+			written.mtimeMs,
+		);
+	});
+});
 
 describe('warnings', () => {
 	it('has none for a build that shows all', () => {
