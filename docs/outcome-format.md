@@ -13,15 +13,15 @@ This is the part that matters more than any individual field.
 3. **The version is readable at runtime**, so a decoder can refuse a format it does not understand rather than misread it:
 
 ```ts
-evm.outcomeFormatVersion; // 6 for evm2.wasm, 5 for revm.wasm
+evm.outcomeFormatVersion; // 7 for evm2.wasm, 5 for revm.wasm
 evm.abiVersion; // 1
 ```
 
-That discipline is the only reason a downstream decoder survived v1 (read-only) to v2 (logs and code bytes) to v3 (conditional bloom and trailing effective gas price) to v4 (trailing EIP-4844 blob gas fields) to v5 (the request-gated recorded-calls section). A future trace section is the same move again.
+That discipline is the only reason a downstream decoder survived v1 (read-only) to v2 (logs and code bytes) to v3 (conditional bloom and trailing effective gas price) to v4 (trailing EIP-4844 blob gas fields) to v5 (the request-gated recorded-calls section). The frames (v6) and the trace (v7) are the same move again.
 
-**Flag-word bits 11 and above are unallocated and reserved**, so a future per-call capability needs no new argument. See ADR 0004.
+**Flag-word bits 12 and above are unallocated and reserved**, so a future per-call capability needs no new argument. See ADR 0004.
 
-## Outcome blob, version 6
+## Outcome blob, version 7
 
 ```text
 u8   status: 0 success, 1 revert, 2 halt, 3 validation error
@@ -69,6 +69,11 @@ u32  frame count, then per frame, in the order they were entered:
        u32  output length, then bytes
        u32  jump count, then u32 pc each
 u32  byte length of the section above (a FOOTER)
+--- v7 (evm2.wasm only): ONLY when the request set flag bit 11 (RECORD_TRACE) ---
+u64  steps that ran, in the window or not
+u8   1 when the recording passed its limit: no event follows
+     the events, see below, to the end of the section
+u32  byte length of the section above (a FOOTER)
 ```
 
 ### The recorded-calls section (v5)
@@ -78,6 +83,30 @@ Present when, and only when, the request set `RECORD_CALLS` (`recordCallsTo` in 
 ### The recorded-frames section (v6)
 
 Present when, and only when, the request set `RECORD_FRAMES` (`recordFrames` in the API), after the recorded-calls section when both were asked. Everything before it is byte-for-byte the blob the same request produces without the bit, so a decoder strips the two sections from the end, this one first. Only a frame that failed lists its jumps. See [ADR 0009](adr/0009-frame-recorder.md).
+
+### The trace section (v7)
+
+Present when, and only when, the request set `RECORD_TRACE` (`recordTrace` in the API), and always the last. It is a stream of events, in the order things happened. Each starts with one byte. `n` is an unsigned LEB128 number, `word` a u8 length and that many big-endian bytes with no leading zero, `bytes` an `n` length and that many bytes.
+
+```text
+1 ENTER         u8 kind (as in v6), n steps so far, [20] from, [20] to, [20] call target,
+                [20] code address, word value, n gas limit, bytes input
+2 EXIT          u8 status (as in v6), n steps so far, n gas used,
+                n 1 + the last pc, or 0 when it ran nothing, bytes stop reason, bytes output
+3 STEP          u8 flags, u8 opcode, n pc, n gas left
+                if bit0: n refund counter, which changed
+                if bit1: n items kept, n new items, then word each
+                if bit2: n memory length, n offset, bytes data
+                if bit3: bytes return data
+4 COST          n gas the step charged
+5 FAULT         bytes the reason the step halted
+6 STORAGE       [20] address, word slot, word value
+7 LOG           [20] address, u8 topic count, [32] each, bytes data
+8 SELFDESTRUCT  [20] contract, [20] beneficiary, word value
+9 JUMP          n step number, n pc
+```
+
+After a STEP comes its LOG, its SELFDESTRUCT or its STORAGE, if it has one, then its COST or its FAULT. A JUMP comes just before its own STEP. A step that calls or creates has its COST before the ENTER it causes, and may still have a FAULT after the EXIT. A STORAGE with no STEP waiting for its cost belongs to a step before the window. See [ADR 0010](adr/0010-trace-recorder.md).
 
 ### The four things a hand-rolled decoder gets wrong
 
@@ -122,6 +151,11 @@ Both of these have broken a real consumer.
 140  u32  calldata / init-code length, then bytes
 +    u32  extras length (0 for none), then the extras blob
 +    [20] record-calls target, present ONLY when flag bit 9 is set
++    [24] trace request, present ONLY when flag bit 11 is set:
+           u32 options, u32 the most bytes of events, u64 first step, u64 step count
+           options: bit0 steps, bit1 stack, bit2 memory, bit3 storage,
+                    bit4 return data, bit5 jumps, bit6 call data, bit7 logs,
+                    bit8 of calls, their data and logs: only the transaction's own
 ```
 
 Integers are little-endian; 256-bit quantities are big-endian.
@@ -141,7 +175,8 @@ Integers are little-endian; 256-bit quantities are big-endian.
 | 8 | `DISABLE_TX_GAS_LIMIT_CAP` | lift EIP-7825's per-transaction gas cap (revm `tx_gas_limit_cap = Some(u64::MAX)`); no effect before Osaka or from Amsterdam on |
 | 9 | `RECORD_CALLS` | record the input of every call frame running the target's code; appends the v5 section (ADR 0007) |
 | 10 | `RECORD_FRAMES` | record every frame; appends the v6 section (ADR 0009). evm2.wasm only: revm.wasm ignores it, and the loader refuses to set it there |
-| 11+ | reserved | unallocated; an artifact that does not know a bit ignores it |
+| 11 | `RECORD_TRACE` | record a trace; appends the v7 section (ADR 0010). evm2.wasm only, as bit 10 |
+| 12+ | reserved | unallocated; an artifact that does not know a bit ignores it |
 
 Bits 7 and 8 are not set by `RELAX_VALIDATION`. Bit 9 is not a simulation switch at all: it observes, so it needs no cargo feature and is allowed with `COMMIT`. An artifact that predates it ignores the bit and the trailing target, and the TypeScript layer refuses `recordCallsTo` against an artifact whose `outcomeFormatVersion` is below 5. Bits 4 to 8 need the `relaxed-validation` cargo feature, which the shipped build enables. An artifact built without it ignores them, and the check the caller asked to skip then rejects the transaction with revm's own reason: loud, never a silently different number. The TypeScript layer refuses the options up front in that case, and refuses them on any committing path (see ADR 0006).
 

@@ -9,3 +9,4 @@
 #[cfg(target_arch = "wasm32")]
 mod abi;
 pub mod core;
+pub mod trace;

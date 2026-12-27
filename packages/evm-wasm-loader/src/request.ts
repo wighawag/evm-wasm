@@ -1,10 +1,11 @@
 import {specToByte, type SpecInput} from './spec.js';
+import {encodeTraceRequest} from './trace.js';
 import type {BlockEnv, ExecuteOptions} from './types.js';
 
 /**
  * Per-call flag bits. These mirror `revm_wasm_core::flags` exactly.
  *
- * **Bits 11 and above are unallocated and reserved**, on purpose. A future
+ * **Bits 12 and above are unallocated and reserved**, on purpose. A future
  * per-call capability (a trace, a build-variant switch, a custom-precompile
  * opt-in) can be enabled by setting a new bit, with no new argument and no
  * breaking change at any entry point. An artifact that does not know a bit
@@ -38,6 +39,11 @@ export const Flags = {
 	 * RECORD_CALLS (ADR 0009). An evm2.wasm capability; revm.wasm lacks it.
 	 */
 	RECORD_FRAMES: 1 << 10,
+	/**
+	 * `recordTrace`: record a trace. The request then ends with 24 bytes that say
+	 * what of it (ADR 0010). An evm2.wasm capability too.
+	 */
+	RECORD_TRACE: 1 << 11,
 } as const;
 
 /**
@@ -263,8 +269,12 @@ export function encodeRequest(
 	if (record && o.recordCallsTo === undefined)
 		throw new Error('evm-wasm-loader: RECORD_CALLS set without recordCallsTo');
 
+	const trace = flags & Flags.RECORD_TRACE ? 24 : 0;
+	if (trace && o.recordTrace === undefined)
+		throw new Error('evm-wasm-loader: RECORD_TRACE set without recordTrace');
+
 	const out = new Uint8Array(
-		REQ_HEAD + 4 + data.length + 4 + extras.length + record,
+		REQ_HEAD + 4 + data.length + 4 + extras.length + record + trace,
 	);
 	out[0] = REQUEST_FORMAT_VERSION;
 	out[1] = specToByte(specOverride ?? o.spec, defaults.spec);
@@ -285,6 +295,7 @@ export function encodeRequest(
 	writeU32LE(out, extrasAt, extras.length);
 	if (extras.length > 0) out.set(extras, extrasAt + 4);
 	if (record) copyRight(out, extrasAt + 4 + extras.length, 20, o.recordCallsTo);
+	if (trace) out.set(encodeTraceRequest(o.recordTrace!), out.length - trace);
 	return out;
 }
 
