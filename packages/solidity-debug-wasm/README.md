@@ -95,10 +95,7 @@ constantOptimizer = true
 Not shown, and it says so:
 
 - a variable while the line that declares it runs;
-- the variables of a statement where their places cannot be confirmed, such as those after a slice of the calldata, a mapping, or an unnamed result of a `try`;
-- the variables of a constructor whose first statement starts with a constant, once it has declared one;
-- those of a modifier that a function has twice, that runs after one whose name two contracts share, or that ran for another call too;
-- those of a type that two files declare under one name, each its own way;
+- a variable whose place on the stack the recording does not confirm, such as those declared after a slice of the calldata, a mapping, or an unnamed result of a `try`;
 - a struct, or an array of structs, strings or bytes, in calldata, and a struct in storage that an external library was given;
 - transient state variables, which are not listed at all.
 

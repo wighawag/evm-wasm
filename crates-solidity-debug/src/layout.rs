@@ -1,12 +1,11 @@
-//! Whether the variables of a function are where SolDB says.
-//!
-//! SolDB works out where solc puts them from the source, and there will always be a
-//! declaration it does not see. So the result is checked: when a statement starts, solc
-//! has the variables on the stack and nothing over them, and the stack is as high as
-//! they say or they are not where they are said to be.
+//! What SolDB has to be given, or told, for it to read a source as solc does: the text
+//! without what it stumbles on, which statement a step is in, and which types have two
+//! meanings. Where a variable is, is checked in `origin.rs`.
+
+use std::collections::HashMap;
 
 use soldb_core::{opcode, TransactionTrace};
-use soldb_debugger::stepping::{JumpMarker, LocalsStatus, StepMap, VariableKind};
+use soldb_debugger::stepping::{JumpMarker, StepMap};
 use soldb_debugger::SourceFunction;
 
 use crate::recording::Frame;
@@ -416,58 +415,29 @@ fn end_of(bytes: &[u8], from: usize) -> usize {
     }
 }
 
-/// Whether SolDB keeps the variable of a `for` past its end: it looks for a `;` after a
-/// body without braces, and finds that of the next statement.
-fn is_past_loop(text: &str, function: &SourceFunction, start: u64) -> bool {
-    let is_kept = |local: &soldb_debugger::SourceLocal| local.scope.start < local.declaration.start && local.scope.contains(start);
-    function.locals.iter().any(|local| is_kept(local) && end_of(text.as_bytes(), local.scope.start as usize) as u64 <= start)
-}
+/// The last statement a function started, or `None` where it does not run yet or is being
+/// left: solc moves its results to where its parameters were.
+type Mark = Option<u64>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
-    /// Everything is where it is said to be.
-    Checked,
-    /// Something else is on the stack.
-    Misplaced,
-    /// solc moves the results where the parameters were.
-    Left,
-}
-
-/// The last statement a function started.
-#[derive(Clone, Copy)]
-struct Mark {
-    start: u64,
-    /// How high the stack was then.
-    height: usize,
-    state: State,
-}
-
-/// Which statement each step is in, and whether its variables were where they are said to
-/// be when it started.
+/// Which statement each step is in.
 pub struct Audit {
     marks: Vec<Mark>,
     /// By step, one more than a place in `marks`, or 0.
     by_step: Vec<u32>,
+    /// Where the `for` of a variable ends, by its program, source and declaration. SolDB
+    /// looks for a `;` after a body without braces, and finds that of the next statement.
+    loops: HashMap<(String, u64, u64), u64>,
 }
 
 /// A function that runs.
 #[derive(Clone, Copy)]
 struct Invocation {
     function: Option<usize>,
-    /// How high the stack was when it was entered: its parameters are on top.
-    height: usize,
     mark: u32,
     /// The statement of the last step that has one.
     at: Option<u64>,
-    /// How high the stack was before a constant was read, whose place is where it is
-    /// declared: a statement can start with one.
-    before: Option<usize>,
-    /// The function its body is of, and how high the stack was when its first statement
-    /// started, which is where its variables are.
-    base: Option<(usize, usize)>,
 }
 
-pub const MISPLACED: &str = "this function has a variable whose place on the stack is not known, and so are those of the others";
 pub const LEFT: &str = "this function does not run yet, or is being left, and has no variables here";
 
 impl Audit {
@@ -479,19 +449,18 @@ impl Audit {
         frames: &[Frame],
         texts: impl Fn(&str, u64) -> Option<&'a str>,
     ) -> Self {
-        let mut tables: std::collections::HashMap<(String, u64), Vec<(u64, u64)>> = std::collections::HashMap::new();
-        let mut audit = Self { marks: Vec::new(), by_step: vec![0; trace.steps.len()] };
+        let mut tables: HashMap<(String, u64), Vec<(u64, u64)>> = HashMap::new();
+        let mut audit = Self { marks: Vec::new(), by_step: vec![0; trace.steps.len()], loops: HashMap::new() };
         // the functions that run in each call that runs, outermost call first
         let mut running: Vec<(usize, Vec<Invocation>)> = Vec::new();
         let mut next_frame = 0;
-        let outside = Invocation { function: None, height: 0, mark: 0, at: None, before: None, base: None };
         for step in 0..trace.steps.len() {
             while running.last().is_some_and(|(frame, _)| frames[*frame].end_step <= step) {
                 running.pop();
             }
             while next_frame < frames.len() && frames[next_frame].first_step <= step {
                 if frames[next_frame].end_step > step {
-                    running.push((next_frame, vec![outside]));
+                    running.push((next_frame, vec![Invocation { function: None, mark: 0, at: None }]));
                 }
                 next_frame += 1;
             }
@@ -499,10 +468,6 @@ impl Audit {
             let view = trace.steps.step(step);
             let place = contract.location_at_pc(view.pc());
             let inside = invocations.last_mut().expect("a call has one");
-            if place.is_none() {
-                // what the optimizer makes of a large constant has no place
-                inside.before.get_or_insert(view.stack().len());
-            }
             if let Some(place) = &place
                 && texts(&contract.name, place.source_id).is_some()
             {
@@ -511,6 +476,10 @@ impl Audit {
                     let mut found = Vec::new();
                     for function in contract.functions.iter().filter(|function| function.source_id == place.source_id) {
                         statements(text, function, &mut found);
+                        for local in function.locals.iter().filter(|local| local.scope.start < local.declaration.start) {
+                            let end = end_of(text.as_bytes(), local.scope.start as usize) as u64;
+                            audit.loops.insert((contract.name.clone(), place.source_id, local.declaration.start), end);
+                        }
                     }
                     found.sort_unstable();
                     found.dedup();
@@ -518,50 +487,11 @@ impl Audit {
                 });
                 let within = table.partition_point(|(start, _)| *start <= place.offset).checked_sub(1).map(|index| table[index]);
                 let within = within.filter(|(_, end)| place.offset + place.length <= *end + 1).map(|(start, _)| start);
-                let now = view.stack().len();
-                let is_outside = within.is_none() && contract.function_for_location(place).is_none();
-                // what chooses the function to run has the place of the whole contract
-                let is_choice = is_outside && contract.functions.iter().any(|function| place.offset <= function.body_start && place.offset + place.length >= function.body_end);
-                let is_constant = is_outside && !is_choice;
-                if is_choice {
-                    inside.before = None;
-                }
-                if is_constant {
-                    inside.before.get_or_insert(now);
-                }
-                let before = if within.is_some() { inside.before.take() } else { None };
-                if let Some(start) = within
-                    && inside.at != Some(start)
-                {
-                    let text = texts(&contract.name, place.source_id).unwrap_or_default();
-                    let is_past = map.function_id(step).is_some_and(|id| is_past_loop(text, &contract.functions[id.function], start));
-                    let is_modifier = map.function_id(step).is_some_and(|id| contract.functions[id.function].placeholder.is_some());
-                    // The statement starts before the constant it reads first.
-                    let mut height = before.unwrap_or(now);
-                    let mut state = check(map, step, start, height, *inside);
-                    if before.is_some() && is_modifier && state == State::Misplaced && check(map, step, start, now, *inside) == State::Checked {
-                        // it was given to the modifier, whose variable it now is
-                        (height, state) = (now, State::Checked);
-                    }
-                    if let Some(id) = map.function_id(step).filter(|_| !is_modifier) {
-                        if inside.base.is_none_or(|(function, _)| function != id.function) {
-                            inside.base = Some((id.function, height));
-                        }
-                        // SolDB may have taken a constant for the first variable
-                        if inside.base.zip(first_local(map, step)).is_some_and(|((_, base), first)| base != first) {
-                            state = State::Misplaced;
-                        }
-                    }
-                    if is_past {
-                        state = State::Misplaced;
-                    }
-                    audit.marks.push(Mark { start, height, state });
+                if within.is_some() && inside.at != within {
+                    audit.marks.push(within);
                     inside.mark = audit.marks.len() as u32;
                 }
-                // a constant read in the middle of a statement does not start it again
-                if !is_constant {
-                    inside.at = within;
-                }
+                inside.at = within;
                 let around = map.function_id(step).map(|id| id.function).filter(|id| {
                     let function = &contract.functions[*id];
                     place.offset <= function.body_start && place.offset + place.length >= function.body_end
@@ -570,7 +500,7 @@ impl Audit {
                 // of the function too, and is before it is entered or after it is left.
                 let is_outside = inside.mark != 0 || inside.function != around;
                 if within.is_none() && around.is_some() && is_outside {
-                    audit.marks.push(Mark { start: u64::MAX, height: now, state: State::Left });
+                    audit.marks.push(None);
                     inside.mark = audit.marks.len() as u32;
                 }
             }
@@ -579,23 +509,12 @@ impl Audit {
             if view.op() == opcode::JUMP {
                 match contract.jump_marker_at_pc(view.pc()) {
                     JumpMarker::Call if step + 1 < trace.steps.len() => {
-                        // a constant can be a sum, which solc adds in a helper
-                        let is_constant = place.as_ref().is_some_and(|place| contract.function_for_location(place).is_none());
-                        if let Some(caller) = invocations.last_mut()
-                            && !is_constant
-                        {
-                            caller.before = None;
-                        }
-                        let landing = trace.steps.step(step + 1);
-                        let place = contract.location_at_pc(landing.pc());
+                        let place = contract.location_at_pc(trace.steps.step(step + 1).pc());
                         invocations.push(Invocation {
-                            function: place.and_then(|place| contract.function_for_location(&place)),
-                            height: landing.stack().len(),
                             // a helper has no statement of its own, and runs for this one
-                            mark: if contract.location_at_pc(landing.pc()).is_none() { mark } else { 0 },
+                            mark: if place.is_none() { mark } else { 0 },
+                            function: place.and_then(|place| contract.function_for_location(&place)),
                             at: None,
-                            before: None,
-                            base: None,
                         });
                     }
                     JumpMarker::Return if invocations.len() > 1 => {
@@ -608,60 +527,24 @@ impl Audit {
         audit
     }
 
-    fn mark(&self, step: usize) -> Option<&Mark> {
-        self.marks.get((*self.by_step.get(step)? as usize).checked_sub(1)?)
+    fn mark(&self, step: usize) -> Option<Mark> {
+        self.marks.get((*self.by_step.get(step)? as usize).checked_sub(1)?).copied()
     }
 
     /// Where the statement starts that a step is in.
     pub fn statement(&self, step: usize) -> Option<u64> {
-        self.mark(step).map(|mark| mark.start)
+        self.mark(step).flatten()
     }
 
-    /// Why the variables at a step cannot be read.
-    pub fn hidden(&self, step: usize, height: usize) -> Option<&'static str> {
-        let mark = self.mark(step)?;
-        match mark.state {
-            State::Misplaced => Some(MISPLACED),
-            State::Left => Some(LEFT),
-            // `return` and `break` take variables away
-            State::Checked => (height < mark.height).then_some(LEFT),
-        }
+    /// Whether the variable declared there is of a `for` that ended before a place.
+    pub fn is_past_loop(&self, contract: &str, source: u64, declaration: u64, at: u64) -> bool {
+        self.loops.get(&(contract.to_owned(), source, declaration)).is_some_and(|end| *end <= at)
     }
-}
 
-/// Where SolDB has the first variable of the body a step is in.
-fn first_local(map: &StepMap, step: usize) -> Option<usize> {
-    let LocalsStatus::Inferred(variables) = map.locals_at(step) else { return None };
-    variables.iter().find(|variable| variable.kind == VariableKind::Local)?.slot
-}
-
-fn check(map: &StepMap, step: usize, start: u64, height: usize, invocation: Invocation) -> State {
-    let is_right = || {
-        let id = map.function_id(step)?;
-        let function = &map.contract_at_step(step)?.functions[id.function];
-        let LocalsStatus::Inferred(variables) = map.locals_at(step) else { return None };
-        let of = |kind: VariableKind| variables.iter().filter(move |variable| variable.kind == kind);
-        if invocation.function == Some(id.function)
-            && let Some(first) = of(VariableKind::Parameter).next().and_then(|variable| variable.slot)
-        {
-            let words: usize = of(VariableKind::Parameter).map(|variable| variable.words).sum();
-            if first + words != invocation.height {
-                return Some(false);
-            }
-        }
-        let below = variables.iter().filter(|variable| variable.kind != VariableKind::Local);
-        let below = below.filter_map(|variable| Some(variable.slot? + variable.words)).max();
-        let locals = function.locals.iter().filter(|local| local.scope.contains(start) && local.declaration.start < start).count();
-        // the first of those in scope is where they all start
-        Some(match (of(VariableKind::Local).next().and_then(|variable| variable.slot), below) {
-            (Some(base), _) => base + locals == height,
-            // solc puts the variables of a modifier in between
-            (None, Some(below)) if function.has_modifiers => below <= height,
-            (None, Some(below)) => below == height,
-            (None, None) => true,
-        })
-    };
-    if is_right().unwrap_or(true) { State::Checked } else { State::Misplaced }
+    /// Whether the function does not run yet at a step, or is being left.
+    pub fn is_left(&self, step: usize) -> bool {
+        self.mark(step) == Some(None)
+    }
 }
 
 #[cfg(test)]

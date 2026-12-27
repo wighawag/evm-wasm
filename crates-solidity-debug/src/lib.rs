@@ -8,6 +8,7 @@
 #[cfg(target_arch = "wasm32")]
 mod abi;
 pub mod layout;
+pub mod origin;
 pub mod reason;
 pub mod recording;
 pub mod session;

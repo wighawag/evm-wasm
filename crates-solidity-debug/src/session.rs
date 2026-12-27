@@ -9,16 +9,19 @@ use soldb_core::{opcode, TraceCapabilities, TransactionTrace};
 use soldb_debugger::stepping::{ContractDebugInfo, JumpMarker, LocalsStatus, SourceCache, StepLocation, StepMap, VariableKind};
 use soldb_debugger::{
     error_abis, state_value, state_variables, ChainStorage, CodeGenerator, DebugValue, DebugValueStatus, ErrorRegistry,
-    SourceFunction, SourceLocal, SourceParam, StateVariable, StorageLayout, StorageTape,
+    SourceFunction, SourceParam, StateVariable, StorageLayout, StorageTape,
 };
 use soldb_ethdebug::metadata::{EthdebugInfo, Instruction, SourceLocation, SourceMapContext, SourceMapJump};
 use soldb_ethdebug::source_map::{build_pc_to_instruction_map, parse_srcmap};
 
 use crate::layout::{self, Audit, Renames};
+use crate::origin;
 use crate::reason;
 use crate::recording::{self, Key, Kind, Recording};
 
 type Slot = [u8; 32];
+
+const UNPROVEN: &str = "where it is on the stack could not be confirmed";
 
 /// What the host knows of the transaction, and of the code it ran.
 #[derive(Deserialize)]
@@ -514,7 +517,18 @@ impl Session {
             (LocalsStatus::Unavailable(why), _) => say("noVariables", json!(why)),
             (LocalsStatus::Inferred(_), None) => {
                 let locals = self.map.inferred_variables(&self.trace, step, Some(&words));
-                say("variables", locals.iter().map(|v| self.local(step, &v.name, &v.ty, &v.value)).collect());
+                let proven = self.proven(step);
+                let shown = |(index, v): (usize, &soldb_debugger::DebugVariable)| {
+                    let found = self.local(step, &v.name, &v.ty, &v.value);
+                    if proven.get(index) == Some(&true) {
+                        return Some(found);
+                    }
+                    self.is_there(step, &v.name).then(|| match found.get("unknown") {
+                        Some(_) => found,
+                        None => json!({"name": found["name"], "type": found["type"], "unknown": UNPROVEN}),
+                    })
+                };
+                say("variables", locals.iter().enumerate().filter_map(shown).collect());
             }
         }
         match self.map.contract_at_step(step).and_then(|contract| contract.storage_layout.as_ref()) {
@@ -705,21 +719,35 @@ impl Session {
         if self.outside(step).is_some() {
             return Some("this is in no function");
         }
-        let view = self.trace.steps.step(step);
-        // where it jumps to is no variable
-        let height = view.stack().len() - usize::from(view.op() == opcode::JUMP);
-        self.unusual_layout(step)
-            .or_else(|| self.audit.hidden(step, height))
-            .or_else(|| self.misplaced_modifier(step))
+        self.audit.is_left(step).then_some(layout::LEFT)
     }
 
-    /// A result that is a slice of the calldata takes two words, where SolDB counts one.
-    fn unusual_layout(&self, step: usize) -> Option<&'static str> {
-        let contract = self.map.contract_at_step(step)?;
-        let function = &contract.functions[self.map.function_id(step)?.function];
-        // SolDB counts two words for any function, and one that is internal takes one
-        let is_internal = |p: &SourceParam| p.ty.starts_with("function") && !p.ty.contains("external");
-        (function.returns.iter().any(takes_two) || function.params.iter().any(is_internal)).then_some(layout::MISPLACED)
+    fn proven(&self, step: usize) -> Vec<bool> {
+        origin::proven(&self.trace, &self.map, self.frames[self.call_at(step)].first_step, step, self.misplaced_modifier(step).is_none())
+    }
+
+    /// Whether solc knows a variable that SolDB lists and that is not where it says: not one
+    /// of a `for` that ended, nor a result whose name SolDB made up.
+    fn is_there(&self, step: usize, name: &str) -> bool {
+        let known = || {
+            let contract = self.map.contract_at_step(step)?;
+            let function = &contract.functions[self.map.function_id(step)?.function];
+            let at = contract.location_at_pc(self.trace.steps.step(step).pc())?.offset;
+            let mut named = function.locals.iter().filter(|local| local.name == name).peekable();
+            if named.peek().is_none() {
+                let is_made_up = name.strip_prefix("ret").is_some_and(|rest| rest.parse::<u8>().is_ok());
+                return Some(!(is_made_up && function.returns.iter().any(|result| result.name == name)));
+            }
+            Some(named.any(|local| local.scope.contains(at) && !self.audit.is_past_loop(&contract.name, function.source_id, local.declaration.start, at)))
+        };
+        known().unwrap_or(true)
+    }
+
+    /// Whether the variable a name means at a step is where it is read.
+    fn is_proven(&self, step: usize, name: &str) -> bool {
+        let LocalsStatus::Inferred(variables) = self.map.locals_at(step) else { return false };
+        let index = variables.iter().rposition(|variable| self.real(step, &variable.name) == name);
+        index.is_none_or(|index| self.proven(step).get(index) == Some(&true))
     }
 
     /// Why the variables of a modifier are not where SolDB 0.4.8 reads them, when they
@@ -879,6 +907,9 @@ impl Session {
         {
             if self.is_being_set(step, root) {
                 return Err(format!("{root} has no value yet: this line sets it"));
+            }
+            if !self.is_proven(step, root) {
+                return Err(UNPROVEN.to_owned());
             }
             return found.map(|v| {
                 let mut shown = self.local(step, &v.name, &v.ty, &v.value);
@@ -1063,12 +1094,6 @@ fn is_key_of(mapping: &str, key: &str) -> bool {
         return hex.is_some_and(|hex| hex.len() <= 40);
     }
     true
-}
-
-/// Whether a variable is a slice of the calldata: where it starts, and its length.
-fn takes_two(variable: &SourceLocal) -> bool {
-    let is_dynamic = matches!(variable.ty.as_str(), "bytes" | "string") || variable.ty.ends_with("[]");
-    variable.location.as_deref() == Some("calldata") && is_dynamic
 }
 
 /// The words of the stack a parameter takes.

@@ -186,15 +186,16 @@ describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 	it('tells the arguments of one modifier from the others', async () => {
 		await using(run('roles'), build, async (session) => {
 			const view = await session.at(session.failure!.step);
-			expect(view.variables).toBeUndefined();
-			expect(view.noVariables).toMatch(/more than once|not known/);
+			expect(shown(view.variables)).toEqual({
+				role: {unknown: expect.stringMatching(/could not be confirmed/)},
+			});
 		});
 	});
 
 	it('does not read a state variable where a parameter has its name', async () => {
 		await using(run('shadow', [5n]), build, async (session) => {
 			const step = await at(session, 'shadow');
-			await expect(session.read(step, 'total')).rejects.toThrow(/not known/);
+			expect(await session.read(step, 'total')).toMatchObject({value: '5'});
 			expect(await session.read(step, 'list[1]')).toMatchObject({value: '200'});
 		});
 	});

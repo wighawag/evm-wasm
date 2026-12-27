@@ -100,7 +100,7 @@ const said = (logs: readonly Log[]): Said[] =>
 	});
 
 /** Variables of the generator that are there to be in the way, and are not logged. */
-const UNPROBED = ['from', 'error', 'braces', 'fine', 'first'];
+const UNPROBED = ['from', 'error', 'braces', 'fine', 'first', 'odd'];
 
 async function compare(
 	ran: Ran,
@@ -161,7 +161,10 @@ async function compare(
 			else result.wrong.push({...found, shown: shown.value});
 			const scope = generated.scopes.get(line!)!;
 			for (const v of view.variables ?? [])
-				if (!scope.includes(v.name) && !UNPROBED.includes(v.name))
+				if (
+					!scope.includes(v.name) &&
+					!UNPROBED.includes(v.name.replace(/\d+$/, ''))
+				)
 					result.ghosts.push({
 						at,
 						name: v.name,

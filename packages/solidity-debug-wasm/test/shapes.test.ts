@@ -80,7 +80,8 @@ describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 			for (const i of ['1', '2', '3']) {
 				step = await stepOn(session, at('the largest'), step + 1);
 				const {variables} = await session.at(step);
-				expect([i, undefined]).toContain(shown(variables).i);
+				const seen = shown(variables).i;
+				if (typeof seen === 'string') expect(seen).toBe(i);
 			}
 		});
 	});
