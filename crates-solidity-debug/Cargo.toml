@@ -1,0 +1,36 @@
+# SolDB's published crates over evm2-wasm's recording. See
+# docs/adr/0011-solidity-debug-wasm.md.
+#
+# Its own workspace, like crates-evm2/: it shares nothing with the engines but
+# the format of a recording.
+[package]
+name = "solidity-debug-wasm-abi"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Solidity lines, variables and stepping for a recorded transaction, as WebAssembly."
+
+[lib]
+name = "solidity_debug_wasm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Pinned by exact version, and by checksum in Cargo.lock. They have no stable
+# interface, and a new version is only taken when the value test passes on it.
+soldb-core = "=0.4.8"
+soldb-ethdebug = "=0.4.8"
+soldb-debugger = "=0.4.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+debug = false
+incremental = false
+
+[workspace]

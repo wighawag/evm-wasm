@@ -30,6 +30,7 @@
     "---------------------- WASM (needs Rust; NOT part of build) --------": "",
     "build:wasm": "./scripts/build-wasm.sh",
     "build:wasm:evm2": "./scripts/build-wasm.sh --engine evm2",
+    "build:wasm:solidity-debug": "./scripts/build-solidity-debug.sh",
     "measure:size": "node scripts/measure-size.mjs",
     "measure:tracer": "./scripts/measure-tracer.sh",
     "---------------------- RUN FULL LOCAL SETUP ----------------------": "",

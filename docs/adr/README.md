@@ -12,5 +12,6 @@
 | [0008](0008-evm2-wasm-and-a-shared-loader.md) | evm2 ships as `evm2-wasm`, on a loader it shares with `revm-wasm` | two engines behind one ABI, and a `.wasm` that must not be mistaken for the other |
 | [0009](0009-frame-recorder.md) | record frames and their jumps, on evm2 only | a node has to say which line failed, without a callback per instruction |
 | [0010](0010-trace-recorder.md) | record a trace as one stream of events, by windows, on evm2 only | a debugger needs every step, and a tab cannot hold them all |
+| [0011](0011-solidity-debug-wasm.md) | a Solidity debugger from SolDB's crates, that shows no value it is not sure of | someone will want variables from an optimized build, and they would be wrong |
 
 If you are about to change the build configuration, read 0001 first. If you are about to add a capability, read 0004 first.
