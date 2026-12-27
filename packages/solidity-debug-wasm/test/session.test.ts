@@ -84,7 +84,10 @@ describe.each(['plain', 'debug', 'optimized'] as BuildName[])(
 			);
 			await using(play('wrongSelector'), build, async (session) => {
 				expect(session.failure!.address).toBe(vault);
-				expect(session.failure!.reason).toBeTruthy();
+				// another contract of the build has a fallback function, and this has none
+				expect(session.failure!.reason).toMatch(
+					/^it has no function with the selector 0x[0-9a-f]{8}/,
+				);
 			});
 		});
 

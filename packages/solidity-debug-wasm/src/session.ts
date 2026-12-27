@@ -95,8 +95,11 @@ export interface View {
 	variables?: Variable[];
 	/** Why there are none. */
 	noVariables?: string;
-	/** State variables of the contract that runs, and which contract declares each. */
-	state?: (Variable & {contract?: string})[];
+	/**
+	 * State variables of the contract that runs, those of the contracts it is made of
+	 * first. Two may have one name, when both are private.
+	 */
+	state?: Variable[];
 	noState?: string;
 }
 
@@ -330,7 +333,7 @@ function describe(
 		if (match === 'none') {
 			const older = looksLike(sources, digits(code), isCreation);
 			return older
-				? `its code is not the one the sources are of. It looks like another version of ${older}, compiled before or after: write the sources again`
+				? `its code is not among the sources. It looks like another version of ${older}, from before an edit or after it`
 				: 'its source is not among those given';
 		}
 		if (match === 'several') return 'several contracts have this code';
@@ -352,6 +355,7 @@ function describe(
 				storage: contract.storage,
 				errors: contract.errors,
 				functions: contract.functions,
+				catchesAll: contract.catchesAll,
 			}) - 1
 		);
 	}

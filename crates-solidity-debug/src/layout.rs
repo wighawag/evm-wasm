@@ -11,17 +11,50 @@ use soldb_debugger::SourceFunction;
 
 use crate::recording::Frame;
 
-/// Names SolDB takes for keywords, and ones of the same length that it does not.
-const RENAMED: [(&str, &str); 2] = [("from", "frOm"), ("error", "errOr")];
+/// Words of a program's source that SolDB does not take for a name, and the ones of the
+/// same length it is given in their place.
+///
+/// It takes `from` and `error` for keywords, and knows no `$`: a function `take$` is no
+/// function to it, and a variable `$` is not there.
+#[derive(Default)]
+pub struct Renames(Vec<(String, String)>);
 
-/// The name in the source.
-pub fn real(name: &str) -> &str {
-    RENAMED.iter().find(|(_, other)| *other == name).map_or(name, |(real, _)| real)
-}
+impl Renames {
+    /// For all the files of a program at once, so that a name given is in none of them.
+    pub fn new(texts: &[&str]) -> Self {
+        let mut words: Vec<&str> = texts.iter().flat_map(|text| words_of(text)).map(|(_, word)| word).collect();
+        words.sort_unstable();
+        words.dedup();
+        let mut renames: Vec<(String, String)> = Vec::new();
+        for word in &words {
+            let is_renamed = matches!(*word, "from" | "error") || word.contains('$');
+            if !is_renamed {
+                continue;
+            }
+            let is_free = |name: &String| words.binary_search(&name.as_str()).is_err() && renames.iter().all(|(_, given)| given != name);
+            let letters = || ('A'..='Z').chain('a'..='z');
+            let given = if word.contains('$') {
+                letters().map(|letter| word.replace('$', &letter.to_string())).find(is_free)
+            } else {
+                // in the place of its last letter but one
+                letters().map(|letter| format!("{}{letter}{}", &word[..word.len() - 2], &word[word.len() - 1..])).find(is_free)
+            };
+            if let Some(given) = given {
+                renames.push(((*word).to_owned(), given));
+            }
+        }
+        Self(renames)
+    }
 
-/// The name SolDB is given.
-pub fn given(name: &str) -> &str {
-    RENAMED.iter().find(|(real, _)| *real == name).map_or(name, |(_, other)| other)
+    /// The name in the source.
+    pub fn real<'a>(&'a self, name: &'a str) -> &'a str {
+        self.0.iter().find(|(_, given)| given == name).map_or(name, |(real, _)| real)
+    }
+
+    /// The name SolDB is given.
+    pub fn given<'a>(&'a self, name: &'a str) -> &'a str {
+        self.0.iter().find(|(real, _)| real == name).map_or(name, |(_, given)| given)
+    }
 }
 
 const fn is_word(byte: u8) -> bool {
@@ -30,7 +63,7 @@ const fn is_word(byte: u8) -> bool {
 
 /// A source as SolDB can read it, byte for byte as long: comments and what is between
 /// quotes are blank, since it takes the braces and the words in them for code.
-pub fn readable(source: &str) -> String {
+pub fn readable(source: &str, renames: &Renames) -> String {
     let mut bytes = source.as_bytes().to_vec();
     let mut at = 0;
     while at < bytes.len() {
@@ -80,7 +113,7 @@ pub fn readable(source: &str) -> String {
             }
         }
     }
-    rename(&mut bytes);
+    rename(&mut bytes, renames);
     String::from_utf8(bytes).unwrap_or_else(|_| source.to_owned())
 }
 
@@ -102,7 +135,7 @@ fn deepest(bytes: &[u8]) -> usize {
 
 /// Gives variables another name where theirs is a keyword to SolDB. The fields of a
 /// struct keep theirs: it shows them.
-fn rename(bytes: &mut [u8]) {
+fn rename(bytes: &mut [u8], renames: &Renames) {
     let mut at = 0;
     let mut depth = 0_usize;
     let mut kept_at = None;
@@ -133,13 +166,13 @@ fn rename(bytes: &mut [u8]) {
                 let before = bytes[..start].iter().rev().find(|byte| !byte.is_ascii_whitespace());
                 let after = bytes[at..].iter().find(|byte| !byte.is_ascii_whitespace());
                 let is_name = before != Some(&b'.') && after.is_some_and(|byte| !is_word(*byte) && *byte != b'"' && *byte != b'\'');
-                let is_function = bytes[..start].trim_ascii_end().ends_with(b"function");
-                if is_name && !is_function && kept_at.is_none() {
-                    for (real, other) in RENAMED {
-                        if &bytes[start..at] == real.as_bytes() {
-                            bytes[start..at].copy_from_slice(other.as_bytes());
-                        }
-                    }
+                let given = std::str::from_utf8(&bytes[start..at]).ok().map(|word| renames.given(word).to_owned());
+                let has_dollar = bytes[start..at].contains(&b'$');
+                if let Some(given) = given
+                    && kept_at.is_none()
+                    && (is_name || has_dollar)
+                {
+                    bytes[start..at].copy_from_slice(given.as_bytes());
                 }
                 continue;
             }
@@ -553,7 +586,7 @@ mod tests {
     #[test]
     fn blanks_what_is_not_code() {
         let source = "a // } é\n\"{\\\"\" /* ) */ b";
-        let made = readable(source);
+        let made = readable(source, &Renames::default());
         assert_eq!(made.len(), source.len());
         assert_eq!(made, format!("a {}\n\"{}\" {} b", " ".repeat("// } é".len()), "   ", "       "));
     }
@@ -572,7 +605,18 @@ mod tests {
 
     #[test]
     fn renames_variables_alone() {
-        let made = readable("struct M { uint from; } error Bad(uint a); f(address from) { m.from = from; uint error = 1; }");
-        assert_eq!(made, "struct M { uint from; } error Bad(uint a); f(address frOm) { m.from = frOm; uint errOr = 1; }");
+        let source = "struct M { uint from; } error Bad(uint a); f(address from) { m.from = from; uint error = 1; }";
+        let made = readable(source, &Renames::new(&[source]));
+        assert_eq!(made, "struct M { uint from; } error Bad(uint a); f(address frAm) { m.from = frAm; uint errAr = 1; }");
+    }
+
+    #[test]
+    fn gives_a_name_that_no_file_has() {
+        let one = "function take$(uint a$) { M storage $ = a(); $.x = A; }";
+        let two = "takeA";
+        let renames = Renames::new(&[one, two]);
+        assert_eq!(readable(one, &renames), "function takeB(uint aA) { M storage B = a(); B.x = A; }");
+        assert_eq!((renames.real("takeB"), renames.real("B"), renames.given("$")), ("take$", "$", "B"));
+        assert_eq!(renames.real("A"), "A");
     }
 }

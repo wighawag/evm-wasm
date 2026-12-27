@@ -12,6 +12,8 @@ const CHECK: usize = 14;
 /// How many steps solc takes from the end of a call to giving up on its answer.
 const AFTER_CALL: usize = 60;
 
+const LONG_AFTER_CALL: usize = 1_000;
+
 const EXTCODESIZE: u8 = 0x3b;
 const RETURNDATACOPY: u8 = 0x3e;
 const RETURNDATASIZE: u8 = 0x3d;
@@ -123,6 +125,8 @@ pub fn address_of(word: soldb_core::EvmWord) -> String {
 pub fn is_passed_on(trace: &TransactionTrace, parent: &Frame, child: &Frame) -> bool {
     child.failed
         && child.output == parent.output
-        && parent.end_step - child.end_step < AFTER_CALL
+        // A contract may have more to do between the two (Safe, a governor), and an error
+        // that says something is not the same twice by chance. One that says nothing is.
+        && parent.end_step - child.end_step < if child.output == "0x" { AFTER_CALL } else { LONG_AFTER_CALL }
         && (child.end_step..parent.end_step).any(|step| trace.steps.step(step).op() == RETURNDATACOPY)
 }

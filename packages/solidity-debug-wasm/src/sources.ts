@@ -53,6 +53,8 @@ export interface CompiledContract {
 	errors?: unknown[];
 	/** Signature by selector, without `0x`. */
 	functions?: Record<string, string>;
+	/** Whether it has a `receive` or a `fallback` function. */
+	catchesAll?: boolean;
 }
 
 export interface CompiledCode {
@@ -140,6 +142,11 @@ function contractOf(
 		...(creation && {creation}),
 		...(storageLayout != null && {storage: storageLayout}),
 		...(errors.length > 0 && {errors}),
+		...(abi && {
+			catchesAll: abi.some((entry) =>
+				['receive', 'fallback'].includes((entry as {type?: string}).type ?? ''),
+			),
+		}),
 		...(evm?.methodIdentifiers && {
 			functions: Object.fromEntries(functions.map(([s, id]) => [id, s])),
 		}),

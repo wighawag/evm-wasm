@@ -258,4 +258,32 @@ contract Hard {
         Id id = Id.wrap(-7);
         total = Id.unwrap(id) < 0 ? 1 : 2; // wrapped
     }
+
+    struct Dollars { uint256 amount; uint256 $fee; }
+
+    Dollars internal _dollars;
+
+    function _at() internal pure returns (Dollars storage $) {
+        assembly { $.slot := _dollars.slot }
+    }
+
+    function take$(uint256 a$) external {
+        Dollars storage $ = _at();
+        uint256 y = a$ + 1;
+        $.amount = y;
+        require(y == 1, "not one$"); // dollars
+    }
+
+    function refuses() external pure {
+        revert("deep"); // deep
+    }
+
+    /// Hands a failure on, after some work.
+    function handsOn() external {
+        try this.refuses() {} catch (bytes memory reason) {
+            uint256 sum;
+            for (uint256 i = 0; i < 12; i++) sum += i;
+            assembly { revert(add(reason, 32), mload(reason)) }
+        }
+    }
 }

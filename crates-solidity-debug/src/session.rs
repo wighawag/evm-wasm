@@ -14,7 +14,7 @@ use soldb_debugger::{
 use soldb_ethdebug::metadata::{EthdebugInfo, Instruction, SourceLocation, SourceMapContext, SourceMapJump};
 use soldb_ethdebug::source_map::{build_pc_to_instruction_map, parse_srcmap};
 
-use crate::layout::{self, Audit};
+use crate::layout::{self, Audit, Renames};
 use crate::reason;
 use crate::recording::{self, Key, Kind, Recording};
 
@@ -55,6 +55,8 @@ struct Program {
     errors: Option<Value>,
     /// Signature by selector, without `0x`.
     functions: Option<BTreeMap<String, String>>,
+    /// Whether it has a `receive` or a `fallback`, when that is known.
+    catches_all: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -144,8 +146,8 @@ struct Facts {
     no_variables: Option<String>,
     approximate: Option<String>,
     has_storage: bool,
-    /// By state variable, in the order of the layout: the contract that declares it.
-    contracts: Vec<String>,
+    renames: Renames,
+    catches_all: Option<bool>,
     /// Names of types that mean two things.
     ambiguous: Vec<String>,
     functions: Option<BTreeMap<String, String>>,
@@ -209,6 +211,7 @@ fn word_of(text: &str) -> Result<Slot, String> {
 fn debug_info(
     program: &Program,
     index: usize,
+    renames: &Renames,
     address: Option<&str>,
     cache: &mut SourceCache,
 ) -> Result<ContractDebugInfo, String> {
@@ -216,7 +219,7 @@ fn debug_info(
     let code = bytes_of(&program.code);
     let entries = parse_srcmap(&program.source_map).map_err(failed)?;
     let texts: BTreeMap<u64, String> =
-        program.sources.iter().filter_map(|(id, _, text)| Some((*id, layout::readable(text.as_deref()?)))).collect();
+        program.sources.iter().filter_map(|(id, _, text)| Some((*id, layout::readable(text.as_deref()?, renames)))).collect();
     let mut instructions = Vec::with_capacity(entries.len());
     for (pc, place) in build_pc_to_instruction_map(&code) {
         let Some(entry) = entries.get(place) else { break };
@@ -280,6 +283,10 @@ impl Session {
             return Err("each call needs a program, or a reason to have none".to_owned());
         }
         let mut cache = SourceCache::default();
+        let renames: Vec<Renames> = programs
+            .iter()
+            .map(|p| Renames::new(&p.sources.iter().filter_map(|(_, _, text)| text.as_deref()).collect::<Vec<_>>()))
+            .collect();
         let mut infos = Vec::new();
         let mut made = Vec::new();
         for (index, frame) in frames.iter().enumerate() {
@@ -299,7 +306,7 @@ impl Session {
                     let known = programs.get(*program).ok_or("a call names a program that is not there")?;
                     *hash = Some(code_name(*program));
                     if !made.contains(&(address.clone(), *program)) {
-                        infos.push(debug_info(known, *program, Some(&address), &mut cache)?);
+                        infos.push(debug_info(known, *program, &renames[*program], Some(&address), &mut cache)?);
                         made.push((address, *program));
                     }
                 }
@@ -355,16 +362,18 @@ impl Session {
         let tape = StorageTape::new(&trace, &map);
         let texts: Vec<HashMap<u64, String>> = programs
             .iter()
-            .map(|p| match p.no_variables {
+            .zip(&renames)
+            .map(|(p, renames)| match p.no_variables {
                 Some(_) => HashMap::new(),
-                None => p.sources.iter().filter_map(|(id, _, text)| Some((*id, layout::readable(text.as_deref()?)))).collect(),
+                None => p.sources.iter().filter_map(|(id, _, text)| Some((*id, layout::readable(text.as_deref()?, renames)))).collect(),
             })
             .collect();
         // the ones without variables have a state to show
         let ambiguous: Vec<Vec<String>> = programs
             .iter()
-            .map(|p| {
-                let texts: Vec<String> = p.sources.iter().filter_map(|(_, _, text)| Some(layout::readable(text.as_deref()?))).collect();
+            .zip(&renames)
+            .map(|(p, renames)| {
+                let texts: Vec<String> = p.sources.iter().filter_map(|(_, _, text)| Some(layout::readable(text.as_deref()?, renames))).collect();
                 layout::ambiguous_types(texts.iter().map(String::as_str))
             })
             .collect();
@@ -374,14 +383,16 @@ impl Session {
         let facts = programs
             .into_iter()
             .zip(ambiguous)
-            .map(|(p, ambiguous)| Facts {
+            .zip(renames)
+            .map(|((p, ambiguous), renames)| Facts {
+                renames,
+                catches_all: p.catches_all,
                 ambiguous,
                 name: p.name,
                 no_variables: p.no_variables,
                 approximate: p.approximate,
                 has_storage: p.storage.is_some(),
-                contracts: declared_in(p.storage.as_ref()),
-
+                
                 functions: p.functions,
             })
             .collect();
@@ -493,15 +504,8 @@ impl Session {
         }
         match self.map.contract_at_step(step).and_then(|contract| contract.storage_layout.as_ref()) {
             Some(layout) => {
-                let named = facts.map_or(&[][..], |facts| &facts.contracts);
                 let all = state_variables(layout, &words);
-                let all = all.iter().enumerate().map(|(index, found)| {
-                    let mut entry = self.state(step, found);
-                    if let Some(contract) = named.get(index) {
-                        entry["contract"] = json!(contract);
-                    }
-                    entry
-                });
+                let all = all.iter().map(|found| self.state(step, found));
                 say("state", all.collect());
             },
             None if facts.is_some_and(|facts| !facts.has_storage) => {
@@ -532,7 +536,7 @@ impl Session {
                 "step": frame.step, "isCall": frame.external,
                 // a node may not say what a creation that failed would have had
                 "address": frame.address.as_deref().filter(|address| !is_zero(address)),
-                "contract": facts.map(|facts| &facts.name), "function": frame.function_name,
+                "contract": facts.map(|facts| &facts.name), "function": frame.function_name.as_deref().map(|name| facts.map_or(name, |facts| facts.renames.real(name))),
             });
             if let Some(location) = &frame.location {
                 entry["place"] = self.place(frame.step, location);
@@ -545,7 +549,7 @@ impl Session {
     /// A variable read off the stack. solc cleans a small number when it uses it, not
     /// when it computes it, so the word may hold more than the variable does.
     fn local(&self, step: usize, name: &str, ty: &str, value: &DebugValue) -> Value {
-        let name = layout::real(name);
+        let name = self.real(step, name);
         if self.is_being_set(step, name) {
             return json!({"name": name, "type": ty, "unknown": "it has no value yet: this line sets it"});
         }
@@ -584,7 +588,12 @@ impl Session {
     fn ambiguous(&self, step: usize, ty: &str) -> Option<String> {
         let names = &self.facts_at(step)?.ambiguous;
         let (_, word) = layout::words_of(ty).find(|(_, word)| names.iter().any(|name| name == word))?;
-        Some(format!("two files declare a type {word}, each its own way"))
+        Some(format!("two files declare a type {}, each its own way", self.real(step, word)))
+    }
+
+    /// A name as the source has it (`layout::Renames`).
+    fn real<'a>(&'a self, step: usize, name: &'a str) -> &'a str {
+        self.facts_at(step).map_or(name, |facts| facts.renames.real(name))
     }
 
     /// Whether the step is in the statement that declares a variable. solc has given it a
@@ -594,7 +603,7 @@ impl Session {
             let contract = self.map.contract_at_step(step)?;
             let function = &contract.functions[self.map.function_id(step)?.function];
             let statement = self.audit.statement(step)?;
-            Some(function.locals.iter().any(|local| layout::real(&local.name) == name && local.statement.contains(statement)))
+            Some(function.locals.iter().any(|local| self.real(step, &local.name) == name && local.statement.contains(statement)))
         };
         is_set_here().unwrap_or(false)
     }
@@ -772,7 +781,7 @@ impl Session {
         if let Some(why) = self.why_not_local(step, root) {
             return Err(why);
         }
-        let local = format!("{}{}", layout::given(root), path.trim_start().get(root.len()..).unwrap_or_default());
+        let local = format!("{}{}", self.facts_at(step).map_or(root, |facts| facts.renames.given(root)), path.trim_start().get(root.len()..).unwrap_or_default());
         if self.hidden(step).is_none()
             && let Some(found) = self.map.local_path(&self.trace, step, Some(&words), &local)
         {
@@ -798,7 +807,7 @@ impl Session {
         let contract = self.map.contract_at_step(step)?;
         let function = &contract.functions[self.map.function_id(step)?.function];
         let names = function.params.iter().map(|p| &p.name).chain(function.returns.iter().chain(&function.locals).map(|l| &l.name));
-        if !names.into_iter().any(|declared| layout::real(declared) == name) {
+        if !names.into_iter().any(|declared| self.real(step, declared) == name) {
             return None;
         }
         let why = self.facts_at(step).and_then(|facts| facts.no_variables.clone());
@@ -879,9 +888,8 @@ impl Session {
             };
             let is_in_function =
                 is_creation || self.map.location(step).is_some_and(|location| location.function_name.is_some());
-            let catches_all = self.map.contract_at_step(step).is_none_or(|contract| {
-                contract.functions.iter().any(|f| matches!(f.name.as_str(), "receive" | "fallback"))
-            });
+            // what is not known is not claimed
+            let catches_all = self.facts_at(step).and_then(|facts| facts.catches_all).unwrap_or(true);
             let is_in_function = is_in_function || catches_all;
             let knows = |selector: &str| functions.map(|functions| functions.contains_key(selector));
             let why = reason::silent_revert(&self.trace, frame, child, input, value, is_in_function, knows);
@@ -903,13 +911,6 @@ struct Entered {
 
 fn is_zero(address: &str) -> bool {
     address.bytes().skip(2).all(|byte| byte == b'0')
-}
-
-/// The contract that declares each state variable, from solc's layout.
-fn declared_in(storage: Option<&Value>) -> Vec<String> {
-    let variables = storage.and_then(|storage| storage["storage"].as_array());
-    let name = |variable: &Value| variable["contract"].as_str().and_then(|name| name.rsplit(':').next()).unwrap_or_default().to_owned();
-    variables.into_iter().flatten().map(name).collect()
 }
 
 /// Where the brackets open that are not in a key in quotes.

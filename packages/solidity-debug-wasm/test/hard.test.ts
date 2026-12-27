@@ -144,6 +144,33 @@ describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 		});
 	});
 
+	it('reads names with a dollar in them, and gives them back', async () => {
+		await using(run('take$', [5n]), build, async (session) => {
+			expect(session.failure!.error).toBe('not one$');
+			const view = await session.at(session.failure!.step);
+			expect(view.place?.line).toBe(lineOf('Hard.sol', '// dollars'));
+			expect(view.path[0].function).toBe('take$');
+			expect(shown(view.variables)).toMatchObject({a$: '5', y: '6'});
+			expect(Object.keys(shown(view.variables)).sort()).toEqual([
+				'$',
+				'a$',
+				'y',
+			]);
+			expect(await session.read(view.step, 'a$')).toMatchObject({
+				name: 'a$',
+				value: '5',
+			});
+		});
+	});
+
+	it('opens where a failure is from, however long it took to hand it on', async () => {
+		await using(run('handsOn'), build, async (session) => {
+			const {place, path} = await session.at(session.failure!.step);
+			expect(place?.line).toBe(lineOf('Hard.sol', '// deep'));
+			expect(path.map((one) => one.function)).toEqual(['refuses', 'handsOn']);
+		});
+	});
+
 	it('gives no type the meaning it has in another file', async () => {
 		await using(run('wrapped'), build, async (session) => {
 			const {variables} = await session.at(await at(session, 'wrapped'));
