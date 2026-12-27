@@ -51,6 +51,21 @@ contract Constants is Sized {
     }
 }
 
+/// Has a function that nothing but the dispatch leads to.
+contract Router {
+    uint256 public last;
+
+    fallback() external payable {
+        bytes32 at = keccak256(abi.encode("route", msg.sig));
+        address to;
+        assembly {
+            to := sload(at)
+        }
+        require(to != address(0), "no route"); // no route
+        last = 1;
+    }
+}
+
 contract Shapes {
     struct Bid { uint256 price; uint256 size; }
 

@@ -1,7 +1,7 @@
 {
-  "measuredAt": "2026-12-27T14:53:40.305Z",
+  "measuredAt": "2026-12-27T15:28:27.071Z",
   "artifact": "packages/solidity-debug-wasm/wasm/solidity_debug.wasm",
-  "raw": 534773,
-  "gzip": 229665,
-  "brotli": 185745
+  "raw": 534891,
+  "gzip": 229539,
+  "brotli": 185772
 }

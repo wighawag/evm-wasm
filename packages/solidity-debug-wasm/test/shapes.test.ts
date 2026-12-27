@@ -85,6 +85,18 @@ describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 		});
 	});
 
+	it('shows the variables of a fallback', async () => {
+		const chain = new Chain();
+		const {created} = chain.run(null, creation(build, 'Router'));
+		await using(chain.run(created, '0x11223344'), build, async (session) => {
+			const view = await session.at(await stepOn(session, at('no route')));
+			expect(shown(view.variables)).toEqual({
+				at: expect.stringMatching(/^0x[0-9a-f]{64}$/),
+				to: `0x${'00'.repeat(20)}`,
+			});
+		});
+	});
+
 	it('opens at the error of a contract, which is the one it had caught before', async () => {
 		await using(run('again'), build, async (session) => {
 			expect(session.failure!.error).toMatch(/Closed/);

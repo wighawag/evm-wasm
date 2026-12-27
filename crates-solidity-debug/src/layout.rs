@@ -519,7 +519,13 @@ impl Audit {
                 let within = table.partition_point(|(start, _)| *start <= place.offset).checked_sub(1).map(|index| table[index]);
                 let within = within.filter(|(_, end)| place.offset + place.length <= *end + 1).map(|(start, _)| start);
                 let now = view.stack().len();
-                let is_constant = within.is_none() && contract.function_for_location(place).is_none();
+                let is_outside = within.is_none() && contract.function_for_location(place).is_none();
+                // what chooses the function to run has the place of the whole contract
+                let is_choice = is_outside && contract.functions.iter().any(|function| place.offset <= function.body_start && place.offset + place.length >= function.body_end);
+                let is_constant = is_outside && !is_choice;
+                if is_choice {
+                    inside.before = None;
+                }
                 if is_constant {
                     inside.before.get_or_insert(now);
                 }
