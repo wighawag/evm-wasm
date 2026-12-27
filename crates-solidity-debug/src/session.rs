@@ -22,6 +22,7 @@ use crate::recording::{self, Key, Kind, Recording};
 type Slot = [u8; 32];
 
 const UNPROVEN: &str = "where it is on the stack could not be confirmed";
+const GIVEN: &str = "what a modifier, or the constructor of a base contract, was given is not shown: the recording does not mark where it is";
 
 /// What the host knows of the transaction, and of the code it ran.
 #[derive(Deserialize)]
@@ -527,7 +528,7 @@ impl Session {
                     }
                     self.is_there(step, &v.name).then(|| match found.get("unknown") {
                         Some(_) => found,
-                        None => json!({"name": found["name"], "type": found["type"], "unknown": UNPROVEN}),
+                        None => json!({"name": found["name"], "type": found["type"], "unknown": self.why_unproven(step, &v.name)}),
                     })
                 };
                 say("variables", locals.iter().enumerate().filter_map(shown).collect());
@@ -760,6 +761,21 @@ impl Session {
         known().unwrap_or(true)
     }
 
+    fn why_unproven(&self, step: usize, name: &str) -> &'static str {
+        let is_given = || {
+            let contract = self.map.contract_at_step(step)?;
+            let function = &contract.functions[self.map.function_id(step)?.function];
+            let is_inlined = function.placeholder.is_some() || function.name == "constructor";
+            Some(is_inlined && function.params.iter().any(|parameter| parameter.name == name))
+        };
+        if is_given() == Some(true) { GIVEN } else { UNPROVEN }
+    }
+
+    fn is_listed(&self, step: usize, name: &str) -> bool {
+        let LocalsStatus::Inferred(variables) = self.map.locals_at(step) else { return false };
+        variables.iter().any(|variable| self.real(step, &variable.name) == name)
+    }
+
     /// Whether the variable a name means at a step is where it is read.
     fn is_proven(&self, step: usize, name: &str) -> bool {
         let LocalsStatus::Inferred(variables) = self.map.locals_at(step) else { return false };
@@ -888,7 +904,8 @@ impl Session {
                 return Err(format!("{root} has no value yet: this line sets it"));
             }
             if !self.is_proven(step, root) {
-                return Err(UNPROVEN.to_owned());
+                let given = self.facts_at(step).map_or(root, |facts| facts.renames.given(root));
+                return Err(self.why_unproven(step, given).to_owned());
             }
             return found.map(|v| {
                 let mut shown = self.local(step, &v.name, &v.ty, &v.value);
@@ -909,10 +926,12 @@ impl Session {
         let contract = self.map.contract_at_step(step)?;
         let function = &contract.functions[self.map.function_id(step)?.function];
         let names = function.params.iter().map(|p| &p.name).chain(function.returns.iter().chain(&function.locals).map(|l| &l.name));
+        let given = self.facts_at(step).map_or(name, |facts| facts.renames.given(name));
+        if self.text_of_function(step).is_some_and(|text| layout::declares(text, given)) && !self.is_listed(step, name) {
+            return Some("it is a variable of this function, of a kind that is not shown".to_owned());
+        }
         if !names.into_iter().any(|declared| self.real(step, declared) == name) {
-            let given = self.facts_at(step).map_or(name, |facts| facts.renames.given(name));
-            let is_missed = self.text_of_function(step).is_some_and(|text| layout::declares(text, given));
-            return is_missed.then(|| "it is a variable of this function, of a kind that is not shown".to_owned());
+            return None;
         }
         let why = self.facts_at(step).and_then(|facts| facts.no_variables.clone());
         why.or_else(|| self.hidden(step).map(str::to_owned)).or_else(|| match self.map.locals_at(step) {

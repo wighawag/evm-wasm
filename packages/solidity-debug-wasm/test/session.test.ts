@@ -189,7 +189,7 @@ describe.each(['plain', 'debug'] as BuildName[])(
 					await stepOn(session, at('// only 2')),
 				);
 				expect(shown(inModifier.variables)).toMatchObject({
-					limit: '42',
+					limit: {unknown: expect.stringMatching(/is not shown/)},
 					doubled: '84',
 				});
 				const marked = await session.at(await stepOn(session, at('// mark 2')));

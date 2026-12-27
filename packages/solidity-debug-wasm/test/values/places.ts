@@ -1,5 +1,5 @@
 /**
- * Small contracts whose variables are easy to read from the wrong place. A reviewer wrote
+ * Small contracts whose variables are easy to read from the wrong place. Reviewers wrote
  * most of them, to break the proof of `origin.rs`.
  *
  * `// @x=1,y=2` says what the variables hold at each stop on its line; `1|2` allows both.
@@ -791,5 +791,57 @@ contract T { uint public s; function e() external returns (uint) { return 9; }
     _; }
   function f(uint a) internal first only(5, 6) { s = a; }
   fallback() external { f(77); } }`,
+	},
+	callGivenTwice: {
+		source: `pragma solidity >=0.8.20;
+contract T { uint public s;
+  function q() internal pure returns (uint) { return 20; }
+  modifier m(uint v) {
+    s = v;
+    if (v == 20)
+      s = 3; // @v=20
+    _; }
+  function f() internal m(1) m(q()) { s = 5; }
+  fallback() external { f(); } }`,
+	},
+	readTwoKinds: {
+		source: `pragma solidity >=0.8.20;
+contract T { uint public s; uint public q = 43; function h() internal {}
+  function f() internal { { uint q = 1; s = q; }
+    function() internal q = h;
+    q(); // @q=unlisted
+  }
+  fallback() external { f(); } }`,
+	},
+	textGiven: {
+		source: `pragma solidity >=0.8.20;
+contract T { uint public s;
+  modifier m(uint u, string memory v) {
+    s = 1; // @u=9,v="hey"
+    _; }
+  function f(uint a) internal m(9, "hey") returns (bytes calldata r) { s = a; r = msg.data; }
+  fallback() external { f(4); } }`,
+	},
+	textGivenToBase: {
+		source: `pragma solidity >=0.8.20;
+function h() {}
+contract B { uint public s; modifier m(function() internal g) { g(); _; }
+  constructor(string memory a, uint b) m(h) {
+    s = b; // @a="hey",b=2
+  } }
+contract T is B("hey", 2) { constructor(uint z) { s = z; } fallback() external {} }`,
+		given: [3n],
+	},
+	baseReadsConstant: {
+		source: `pragma solidity >=0.8.20;
+uint constant K = 100;
+contract A { uint public s; modifier m(uint w) { uint x = w; s = x; _; }
+  constructor(uint k, uint j) m(7) { s = k + j; } }
+contract B is A { constructor(uint p) A(4, 5) { s = p; } }
+contract C is B { constructor(uint a) m(8) B(6) {
+    if (a < K) s = 1; // @a=11
+  } }
+contract T is C { constructor(uint z) C(z) { s = z; } fallback() external {} }`,
+		given: [11n],
 	},
 };

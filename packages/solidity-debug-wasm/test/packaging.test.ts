@@ -64,7 +64,7 @@ describe('the artifact', () => {
 		const gzipped = execFileSync('gzip', ['-9', '-c', artifact], {
 			maxBuffer: 1 << 26,
 		});
-		// 233,709 bytes on 2026-12-27. A page loads it when a person asks to debug.
+		// 233,336 bytes on 2026-12-27. A page loads it when a person asks to debug.
 		expect(gzipped.length).toBeLessThan(240_000);
 	});
 });

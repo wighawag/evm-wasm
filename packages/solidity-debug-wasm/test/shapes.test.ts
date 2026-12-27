@@ -13,6 +13,8 @@ import {
 import {shown, stepOn, using} from './fixtures/look.js';
 import {Chain} from './rig.js';
 
+const given = expect.stringMatching(/a modifier, or .* is not shown/);
+
 describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 	const build = builds[name];
 	const create = (contract: string, args: unknown[] = []) =>
@@ -40,7 +42,7 @@ describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 			const view = await session.at(session.failure!.step);
 			expect(view.place?.line).toBe(at('owned'));
 			expect(view.path.map((one) => one.function)).not.toContain('who');
-			expect(shown(view.variables)).toEqual({size: '1'});
+			expect(shown(view.variables)).toEqual({size: {unknown: given}});
 		});
 	});
 
@@ -64,11 +66,13 @@ describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 		});
 	});
 
-	it('shows what a modifier was given, when it is a constant', async () => {
+	it('says that what a modifier was given is not shown', async () => {
 		await using(run('guarded'), build, async (session) => {
-			const view = await session.at(session.failure!.step);
+			const {step} = session.failure!;
+			const view = await session.at(step);
 			expect(view.place?.line).toBe(at('role'));
-			expect(shown(view.variables)).toEqual({role: '7'});
+			expect(shown(view.variables)).toEqual({role: {unknown: given}});
+			await expect(session.read(step, 'role')).rejects.toThrow(/is not shown/);
 		});
 	});
 

@@ -6,18 +6,18 @@
 //! the source is right when the step that filled it is the one of that declaration, and
 //! what is anywhere else, for whatever reason, was filled by something else.
 //!
-//! Parameters have no such instruction. Those of a function are on top when it is entered.
-//! Those of a modifier are what the header of the function gave, right before the modifier
-//! starts, and those of a constructor end where the code that read its arguments ended.
-//! Nothing here is counted from the source: SolDB does that, and two who count the same
-//! way are wrong together.
+//! Parameters have no such instruction. Those of a function are on top when it is entered,
+//! and those of the constructor of the contract when the code that reads them has ended.
+//! What a modifier or the constructor of another contract is given has no such moment that
+//! the recording marks, so it is never said to be known. Rules for it were tried, and each
+//! was found to be wrong for some contract.
 
 use soldb_core::TransactionTrace;
 use soldb_debugger::stepping::{JumpMarker, LocalsStatus, StepMap, VariableKind};
 use soldb_debugger::SourceLocal;
-use soldb_ethdebug::metadata::SourceLocation;
 
 const JUMP: u8 = 0x56;
+const CODECOPY: u8 = 0x39;
 
 /// For each variable at `step`, whether it is where SolDB says. `first` is the first step
 /// of the call.
@@ -49,8 +49,10 @@ pub fn proven(trace: &TransactionTrace, map: &StepMap, first: usize, step: usize
                 let mut own = (first..=step).filter(|at| trace.steps.step(*at).depth() == depth);
                 let inside = own.find(|at| place(*at).is_some_and(|place| place.source_id == function.source_id && place.offset > function.declaration_start && place.offset + place.length <= function.body_end));
                 inside.and_then(|inside| {
-                    let last = (first..inside).rev().filter(|at| trace.steps.step(*at).depth() == depth).find(|at| is_whole(*at))?;
-                    Some(trace.steps.step(last + 1).stack().len())
+                    let before = || (first..inside).rev().filter(|at| trace.steps.step(*at).depth() == depth && is_whole(*at));
+                    // only the constructor of the contract itself reads them from its code
+                    before().find(|at| trace.steps.step(*at).op() == CODECOPY)?;
+                    Some(trace.steps.step(before().next()? + 1).stack().len())
                 })
             }
         }
@@ -59,41 +61,7 @@ pub fn proven(trace: &TransactionTrace, map: &StepMap, first: usize, step: usize
     let words: usize = parameters().map(|variable| variable.words).sum();
     let is_sized = parameter_count == Some(function.params.len()) && function.params.len() == parameters().count() && function.params.iter().zip(parameters()).all(|(parameter, variable)| words_of(&parameter.ty, parameter.location.as_deref()) == variable.words);
     let base = variables.iter().find(|variable| variable.kind == VariableKind::Parameter).and_then(|variable| variable.slot);
-    // What a modifier is given is read in the header of the function, or is a constant,
-    // which has the place of its own declaration, or none where the optimizer made it.
-    let is_constant = |place: &SourceLocation| {
-        !contract.functions.iter().any(|other| other.source_id == place.source_id && other.declaration_start <= place.offset && place.offset < other.body_end)
-    };
-    let is_in_header = |place: &SourceLocation| {
-        contract.functions.iter().any(|other| other.source_id == place.source_id && other.declaration_start < place.offset && place.offset + place.length <= other.body_start)
-    };
-    let is_result = |place: &SourceLocation| {
-        let is_it = |result: &SourceLocal| result.declaration.start <= place.offset && place.offset + place.length <= result.declaration.end;
-        contract.functions.iter().filter(|other| other.source_id == place.source_id).any(|other| other.returns.iter().any(is_it))
-    };
-    let is_given = |at: usize| place(at).is_none_or(|place| is_constant(&place) || is_in_header(&place));
-    // whether a run of this modifier starts right above a place
-    let is_last_given = |slot: usize| {
-        let Some(by) = filled.get(slot).copied().flatten() else { return false };
-        let after = (by + 1..=step).filter(|at| trace.steps.step(*at).depth() == depth).find(|at| !is_given(*at));
-        let is_inside = |at: usize| place(at).is_some_and(|place| place.source_id == function.source_id && function.declaration_start <= place.offset && place.offset < function.body_end);
-        is_given(by) && after.is_some_and(|at| trace.steps.step(at).stack().len() == slot + 1 && is_inside(at))
-    };
-    // A constant may be what the modifier reads and not the last it is given. Then what is
-    // below the first is given too, or is the modifier's own.
-    let is_first_given = |base: usize| {
-        let of = |slot: usize| filled.get(slot).copied().flatten().and_then(place);
-        let is_own = |place: &SourceLocation| place.source_id == function.source_id && function.declaration_start <= place.offset && place.offset < function.body_end;
-        let is_sure = of(base + words - 1).is_some_and(|place| !is_constant(&place));
-        base <= floor || is_sure || of(base - 1).is_some_and(|place| !is_own(&place) && (is_result(&place) || !is_constant(&place) && !is_in_header(&place)))
-    };
-    let is_base = function.name == "constructor" && entry.is_none() && after_parameters.is_none();
-    // of a constructor of another contract, which its header gave them
-    let are_parameters_right = if is_modifier || is_base {
-        base.is_some_and(|base| base >= floor && is_last_given(base + words - 1) && is_first_given(base) && !(base + words..filled.len()).any(is_last_given))
-    } else {
-        base.zip(after_parameters).is_some_and(|(base, end)| base + words == end)
-    };
+    let are_parameters_right = base.zip(after_parameters).is_some_and(|(base, end)| base + words == end);
     let mut after = 0;
     let mut result = 0;
     for (index, variable) in variables.iter().enumerate() {

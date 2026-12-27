@@ -187,7 +187,7 @@ describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 		await using(run('roles'), build, async (session) => {
 			const view = await session.at(session.failure!.step);
 			expect(shown(view.variables)).toEqual({
-				role: {unknown: expect.stringMatching(/could not be confirmed/)},
+				role: {unknown: expect.stringMatching(/is not shown/)},
 			});
 		});
 	});
