@@ -244,8 +244,20 @@ pub fn ambiguous_types<'a>(texts: impl Iterator<Item = &'a str>) -> Vec<String> 
             if scope.as_ref().is_some_and(|(_, end)| at >= *end) {
                 scope = None;
             }
-            let Some((_, name)) = words.peek().copied() else { break };
+            let Some((name_at, name)) = words.peek().copied() else { break };
             let after = at + word.len();
+            // `type(uint256).max` declares nothing, and `struct` or `enum` is always followed
+            // by its name and a brace
+            let rest = text[name_at + name.len()..].trim_ascii_start();
+            let is_declared = text[after..name_at].trim_ascii().is_empty()
+                && match word {
+                    "type" => rest.strip_prefix("is").is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_whitespace())),
+                    "struct" | "enum" => rest.starts_with('{'),
+                    _ => true,
+                };
+            if !is_declared {
+                continue;
+            }
             match word {
                 "contract" | "library" | "interface" => scope = Some((name.to_owned(), block_end(text, after))),
                 "struct" | "enum" | "type" => {
@@ -550,6 +562,9 @@ mod tests {
     fn finds_types_of_two_meanings() {
         let one = "type Id is uint64; contract A { enum Kind { X } struct S { Kind kind; } struct Same { uint a; } }";
         let two = "type Id is int8; contract A { enum Kind { Y } struct Same {  uint a; } } contract B { enum Same { Z } }";
+        let used = "contract C { function f() { uint256 a = type(uint256).max; uint b = type(uint8).max; g(type(C).name); } }";
+        let other = "contract C { function f() { uint256 a = type(uint256).max - 1; type(C).creationCode; } }";
+        assert!(ambiguous_types([used, other].into_iter()).is_empty());
         let mut found = ambiguous_types([one, two].into_iter());
         found.sort();
         assert_eq!(found, ["Id", "Kind", "S"]);

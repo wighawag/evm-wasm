@@ -177,6 +177,8 @@ export function generate(seed: number): Generated {
 				return `${type}(${e(pick(['uint8', 'uint64', 'uint256']))})`;
 			const right = e(type);
 			return pick([
+				`type(${type}).max`,
+				`type(${type}).min`,
 				`(${e(type)} ^ ${right})`,
 				`(${e(type)} & ${right})`,
 				`(${e(type)} | ${right})`,

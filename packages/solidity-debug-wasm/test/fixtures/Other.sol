@@ -6,4 +6,8 @@ type Id is uint64;
 
 contract Other {
     Id public id;
+
+    function room(uint256 a) external pure returns (uint256) {
+        return type(uint256).max - a + type(uint8).max;
+    }
 }

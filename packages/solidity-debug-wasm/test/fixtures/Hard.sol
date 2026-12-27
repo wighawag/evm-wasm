@@ -247,6 +247,13 @@ contract Hard {
         total = Words.from(uint256(last)); // words
     }
 
+    function mostOf(uint256 a) external {
+        uint256 most = type(uint256).max;
+        uint8 small = type(uint8).max;
+        uint256 half = type(uint256).max / 2;
+        total = a + most - small - half; // most
+    }
+
     function wrapped() external {
         Id id = Id.wrap(-7);
         total = Id.unwrap(id) < 0 ? 1 : 2; // wrapped

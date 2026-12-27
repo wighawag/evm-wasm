@@ -132,6 +132,18 @@ describe.each(['plain', 'debug'] as BuildName[])('%s', (name) => {
 		});
 	});
 
+	it('takes no use of a type for a declaration', async () => {
+		await using(run('mostOf', [0n]), build, async (session) => {
+			const {variables} = await session.at(await at(session, 'most'));
+			expect(shown(variables)).toEqual({
+				a: '0',
+				most: `0x${'f'.repeat(64)}`,
+				small: '255',
+				half: `0x7${'f'.repeat(63)}`,
+			});
+		});
+	});
+
 	it('gives no type the meaning it has in another file', async () => {
 		await using(run('wrapped'), build, async (session) => {
 			const {variables} = await session.at(await at(session, 'wrapped'));
