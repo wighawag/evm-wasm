@@ -23,7 +23,7 @@ The API is the one [`revm-wasm`](https://github.com/wighawag/evm-wasm#readme) ha
 
 ## Finding where a call failed
 
-This is the one thing `revm-wasm` does not have. `recordFrames` returns every call and create of an execution, and for those that failed, the program counters a compiler's source map needs:
+`revm-wasm` does not have this, nor the traces below. `recordFrames` returns every call and create of an execution, and for those that failed, the program counters a compiler's source map needs:
 
 ```ts
 const out = evm.sibling().call({from, to, data, gasLimit, recordFrames: true});
@@ -38,6 +38,28 @@ for (const f of out.recordedFrames) {
 ```
 
 It changes nothing about the execution. It is slower, since every instruction is watched, and it takes more of the JavaScript stack per nested call. An instance that runs out of stack cannot be used again, so run a failed call a second time on `evm.sibling()`, another instance over the same state. It works on every entry point, and with `returnState: false`. What it keeps is limited, and `jumpsDropped`, `dataDropped` and `recordedFramesDropped` say when something was left out. ([ADR 0009](https://github.com/wighawag/evm-wasm/blob/main/docs/adr/0009-frame-recorder.md))
+
+## Recording a trace
+
+`recordTrace` records what a debugger shows: each step with its stack, memory and storage, the jumps, the calls, the logs. A transaction can have millions of steps, so ask for the jumps, and then for the steps around one:
+
+```ts
+import {readTrace} from 'evm2-wasm';
+
+const {recordedTrace} = evm.sibling().call({
+	...call,
+	recordTrace: {steps: {from: 1000, count: 200}, stack: true, storage: true},
+});
+if (recordedTrace.truncated) throw new Error('more than maxBytes: ask for less');
+readTrace(recordedTrace, {
+	step: ({pc, opcode, gas, stack}) => {}, // stack: what changed since the step before
+	cost: (gas) => {},
+	enter: (frame) => {},
+	exit: (frame) => {},
+});
+```
+
+It gives events, not geth's format: webevm makes `debug_traceTransaction` out of it. ([ADR 0010](https://github.com/wighawag/evm-wasm/blob/main/docs/adr/0010-trace-recorder.md))
 
 ## evm2 or revm?
 

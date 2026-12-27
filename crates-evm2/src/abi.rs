@@ -7,6 +7,7 @@ use crate::core::{
     self as revm_wasm_core, ecrecover_address, encode_recorded_calls, encode_recorded_frames, encode_validation_error,
     spec_from_u8, CallExecutor, CallRequest, HostDb, TxExtras,
 };
+use crate::trace::{encode_trace, TraceRecorder, TraceRequest};
 
 // ---------------------------------------------------------------------------
 // Host imports
@@ -153,12 +154,13 @@ pub const ABI_VERSION: u32 = 1;
 /// appends the recorded-calls section (with a length footer) ONLY when the
 /// request sets `flags::RECORD_CALLS`, so a v5 blob without it is byte-for-byte
 /// a v4 blob (ADR 0007). v6 appends the frames section after it, ONLY when the
-/// request sets `flags::RECORD_FRAMES` (ADR 0009). revm.wasm is still at v5. The
-/// head has been at identical byte offsets across all six versions, and that
+/// request sets `flags::RECORD_FRAMES` (ADR 0009). v7 appends the trace section after
+/// that, ONLY when the request sets `flags::RECORD_TRACE` (ADR 0010). revm.wasm is still
+/// at v5. The head has been at identical byte offsets across all seven versions, and that
 /// is the discipline: the head is fixed, new sections are appended, and this
 /// number is readable at runtime so a decoder can refuse what it does not
 /// understand instead of misreading it.
-pub const OUTCOME_FORMAT_VERSION: u32 = 6;
+pub const OUTCOME_FORMAT_VERSION: u32 = 7;
 
 /// Version of the request blob layout. Its head is fixed at offsets 0..140.
 pub const REQUEST_FORMAT_VERSION: u8 = 1;
@@ -175,7 +177,7 @@ pub const REQUEST_FORMAT_VERSION: u8 = 1;
 /// 0    u8   version (REQUEST_FORMAT_VERSION)
 /// 1    u8   spec id (revm SpecId discriminant)
 /// 2    u16  reserved, must be 0
-/// 4    u32  flags (see revm_wasm_core::flags; bits 11+ unallocated)
+/// 4    u32  flags (see revm_wasm_core::flags; bits 12+ unallocated)
 /// 8    u64  gas limit
 /// 16   u64  chain id
 /// 24   u64  block number
@@ -189,6 +191,8 @@ pub const REQUEST_FORMAT_VERSION: u8 = 1;
 /// +    u32  extras length (0 for none), then that many bytes
 /// +    [20] record-calls target, present ONLY when flag bit 9 (RECORD_CALLS)
 ///           is set. Appended, so an artifact that predates it ignores it.
+/// +    [24] trace request, present ONLY when flag bit 11 (RECORD_TRACE) is set:
+///           u32 options, u32 max bytes, u64 first step, u64 step count.
 /// ```
 const REQ_HEAD: usize = 140;
 
@@ -228,6 +232,21 @@ fn decode_request(buf: &[u8]) -> Result<CallRequest, String> {
 
     let flags = u32_le(&buf[4..8]);
     let record_at = extras_at + 4 + extras_len;
+    let trace_at = record_at + if flags & revm_wasm_core::flags::RECORD_CALLS != 0 { 20 } else { 0 };
+    let trace = if flags & revm_wasm_core::flags::RECORD_TRACE != 0 {
+        if buf.len() < trace_at + 24 {
+            return Err(format!("RequestTruncated({})", buf.len()));
+        }
+        let b = &buf[trace_at..trace_at + 24];
+        Some(TraceRequest {
+            options: u32_le(&b[0..4]),
+            max_bytes: u32_le(&b[4..8]),
+            from: u64_le(&b[8..16]),
+            count: u64_le(&b[16..24]),
+        })
+    } else {
+        None
+    };
     let record_calls_to = if flags & revm_wasm_core::flags::RECORD_CALLS != 0 {
         if buf.len() < record_at + 20 {
             return Err(format!("RequestTruncated({})", buf.len()));
@@ -260,6 +279,7 @@ fn decode_request(buf: &[u8]) -> Result<CallRequest, String> {
         flags,
         extras,
         record_calls_to,
+        trace,
     };
     req.caller.copy_from_slice(&buf[48..68]);
     req.to.copy_from_slice(&buf[68..88]);
@@ -399,6 +419,9 @@ fn run(len: u32, light: bool) -> u32 {
                 }
                 if len >= 8 && u32_le(&s.request[4..8]) & revm_wasm_core::flags::RECORD_FRAMES != 0 {
                     encode_recorded_frames(&mut out, &Default::default());
+                }
+                if len >= 8 && u32_le(&s.request[4..8]) & revm_wasm_core::flags::RECORD_TRACE != 0 {
+                    encode_trace(&mut out, &TraceRecorder::new(Default::default()));
                 }
                 s.outcome = out;
                 return s.outcome.len() as u32;

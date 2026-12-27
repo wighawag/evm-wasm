@@ -11,5 +11,6 @@
 | [0007](0007-call-input-recorder.md) | record call inputs to one address, through the precompile seam, not an inspector | `console.log` must be observable without a precompile changing gas |
 | [0008](0008-evm2-wasm-and-a-shared-loader.md) | evm2 ships as `evm2-wasm`, on a loader it shares with `revm-wasm` | two engines behind one ABI, and a `.wasm` that must not be mistaken for the other |
 | [0009](0009-frame-recorder.md) | record frames and their jumps, on evm2 only | a node has to say which line failed, without a callback per instruction |
+| [0010](0010-trace-recorder.md) | record a trace as one stream of events, by windows, on evm2 only | a debugger needs every step, and a tab cannot hold them all |
 
 If you are about to change the build configuration, read 0001 first. If you are about to add a capability, read 0004 first.

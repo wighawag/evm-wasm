@@ -5,6 +5,7 @@ import type {
 	Outcome,
 	RecordedFrame,
 } from './types.js';
+import type {RecordedTrace} from './trace.js';
 
 const STATUS: ExecutionStatus[] = [
 	'success',
@@ -18,7 +19,7 @@ const ZERO_BLOOM = new Uint8Array(256);
 const decoder = new TextDecoder();
 
 /**
- * The outcome blob layout, version 6.
+ * The outcome blob layout, version 7.
  *
  * ```text
  * u8   status: 0 success, 1 revert, 2 halt, 3 validation error
@@ -44,6 +45,9 @@ const decoder = new TextDecoder();
  * u32  byte length of that section (a FOOTER, read from the end)
  * ---- v6: ONLY when the request set RECORD_FRAMES (recordFrames), after v5's:
  * u32  frames dropped, u32 frame count, then per frame: see docs/outcome-format.md
+ * u32  byte length of that section (a FOOTER)
+ * ---- v7: ONLY when the request set RECORD_TRACE (recordTrace), after v6's:
+ * u64  steps that ran, u8 truncated, then the events: see docs/outcome-format.md
  * u32  byte length of that section (a FOOTER)
  * ```
  *
@@ -72,9 +76,9 @@ const decoder = new TextDecoder();
  *
  * The head is at fixed offsets across versions and new sections are appended
  * after it. That discipline is the only reason a downstream decoder survived v1
- * to v2 to v3 to v4 to v5 to v6.
+ * to v2 to v3 to v4 to v5 to v6 to v7.
  */
-export const OUTCOME_FORMAT_VERSION = 6;
+export const OUTCOME_FORMAT_VERSION = 7;
 
 /** What the caller asked for, which the blob itself does not restate. */
 export interface DecodeOptions {
@@ -85,6 +89,8 @@ export interface DecodeOptions {
 	recordedCalls?: boolean;
 	/** The same for `recordFrames` (flag RECORD_FRAMES). */
 	recordedFrames?: boolean;
+	/** The same for `recordTrace` (flag RECORD_TRACE). */
+	recordedTrace?: boolean;
 }
 
 /**
@@ -97,6 +103,13 @@ export function decodeOutcome(
 	buf: Uint8Array,
 	options: DecodeOptions = {},
 ): Outcome {
+	if (options.recordedTrace) {
+		const {rest, trace} = splitRecordedTrace(buf);
+		return {
+			...decodeOutcome(rest, {...options, recordedTrace: false}),
+			recordedTrace: trace,
+		};
+	}
 	if (options.recordedFrames) {
 		const {rest, frames, dropped} = splitRecordedFrames(buf);
 		return {
@@ -241,6 +254,26 @@ export function decodeOutcome(
 		logs,
 		logsBloom,
 		stateChanges,
+	};
+}
+
+/** Strip the v7 trace section (and its footer) off the end. The events are read later, if at all. */
+function splitRecordedTrace(buf: Uint8Array): {
+	rest: Uint8Array;
+	trace: RecordedTrace;
+} {
+	const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+	const end = buf.length - 4;
+	const start = end < 9 ? -1 : end - dv.getUint32(end, true);
+	if (start < 0 || end - start < 9)
+		throw new Error('evm-wasm-loader: outcome has no trace section');
+	return {
+		rest: buf.subarray(0, start),
+		trace: {
+			steps: Number(dv.getBigUint64(start, true)),
+			truncated: buf[start + 8] !== 0,
+			events: buf.subarray(start + 9, end),
+		},
 	};
 }
 

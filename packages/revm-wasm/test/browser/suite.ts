@@ -59,7 +59,7 @@ export function browserSuite(engine: string, engineModule: string): void {
 		expect(result.results.isolation).toEqual({a: 0x11, b: 0x22});
 		// The artifact identifies itself the same way it does in Node.
 		// evm2 records frames (ADR 0009), which is format 6
-		expect(result.results.outcomeFormatVersion).toBe(engine === 'evm2' ? 6 : 5);
+		expect(result.results.outcomeFormatVersion).toBe(engine === 'evm2' ? 7 : 5);
 		expect(result.results.abiVersion).toBe(1);
 		expect(String(result.results.build)).toContain('precompiles=all');
 		expect(result.results.engine).toBe(engine);

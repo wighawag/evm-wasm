@@ -317,6 +317,17 @@ export class Evm {
 			}
 			flags |= Flags.RECORD_FRAMES;
 		}
+		const trace = options.recordTrace !== undefined;
+		if (trace) {
+			if (this.outcomeFormatVersion < 7) {
+				throw new Error(
+					`${this.#label}: this artifact (build "${this.info.build}", outcome format ` +
+						`v${this.outcomeFormatVersion}) does not record traces, which needs ` +
+						'outcome format v7. evm2.wasm has it from evm2-wasm 0.3.0; revm.wasm does not.',
+				);
+			}
+			flags |= Flags.RECORD_TRACE;
+		}
 		const blob = this.executeRaw(
 			encodeRequest(options, this.#defaults, flags),
 			{light},
@@ -324,6 +335,7 @@ export class Evm {
 		return decodeOutcome(blob, {
 			recordedCalls: record,
 			recordedFrames: frames,
+			recordedTrace: trace,
 		});
 	}
 

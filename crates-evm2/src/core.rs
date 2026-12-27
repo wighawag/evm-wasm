@@ -13,6 +13,7 @@
 //!   for a request that asks.
 //! * **`RECORD_FRAMES`** (ADR 0009) is an inspector too (`FrameRecorder`). revm.wasm
 //!   does not have it.
+//! * **`RECORD_TRACE`** (ADR 0010) is a third one, in `trace.rs`.
 //! * **Deleted accounts** keep no last state in evm2, so the one the outcome
 //!   reports is reconstructed (`outcome_info`). It carries no meaning.
 
@@ -35,6 +36,8 @@ use evm2::{
     evm::{Cache, Database, Db},
 };
 
+use crate::trace::{TraceRecorder, TraceRequest, encode_trace, trace_len};
+
 pub type Evm = evm2::Evm<'static, BaseEvmTypes>;
 
 pub mod flags {
@@ -49,6 +52,7 @@ pub mod flags {
     pub const DISABLE_TX_GAS_LIMIT_CAP: u32 = 1 << 8;
     pub const RECORD_CALLS: u32 = 1 << 9;
     pub const RECORD_FRAMES: u32 = 1 << 10;
+    pub const RECORD_TRACE: u32 = 1 << 11;
 }
 
 /// Same contract as `revm_wasm_core::HostDb`.
@@ -268,6 +272,8 @@ pub struct CallRequest {
     pub flags: u32,
     pub extras: TxExtras,
     pub record_calls_to: Option<[u8; 20]>,
+    /// Set exactly when `RECORD_TRACE` is.
+    pub trace: Option<TraceRequest>,
 }
 
 impl CallRequest {
@@ -502,11 +508,13 @@ impl<H: HostDb + Clone + 'static> CallExecutor<H> {
         let commit = !light && req.wants_commit();
         let mut calls = req.record_target().map(|t| CallRecorder { target: Address::from(t), calls: Vec::new(), open: Vec::new() });
         let mut frames = req.records_frames().then(FrameRecorder::default);
-        let executed = match (calls.as_mut(), frames.as_mut()) {
-            (None, None) => self.evm.transact(&tx),
-            (Some(c), None) => self.evm.transact_with_inspector(&tx, c),
-            (None, Some(f)) => self.evm.transact_with_inspector(&tx, f),
-            (Some(c), Some(f)) => self.evm.transact_with_inspector(&tx, &mut (c, f)),
+        let mut trace = req.trace.map(TraceRecorder::new);
+        let executed = match (calls.as_mut(), frames.as_mut(), trace.as_mut()) {
+            (None, None, None) => self.evm.transact(&tx),
+            (Some(c), None, None) => self.evm.transact_with_inspector(&tx, c),
+            (None, Some(f), None) => self.evm.transact_with_inspector(&tx, f),
+            (None, None, Some(t)) => self.evm.transact_with_inspector(&tx, t),
+            (c, f, t) => self.evm.transact_with_inspector(&tx, &mut (c, (f, t))),
         };
         // Before anything is committed: they are what can be large.
         let mut recorded = Vec::new();
@@ -516,6 +524,7 @@ impl<H: HostDb + Clone + 'static> CallExecutor<H> {
         if let Some(r) = frames {
             encode_recorded_frames(&mut recorded, &r);
         }
+        let room = recorded.len() + trace.as_ref().map_or(0, trace_len);
         let mut blob = match executed {
             Err(e) => encode_validation_error(&revm_error_text(&e)),
             Ok(executed) => {
@@ -525,13 +534,15 @@ impl<H: HostDb + Clone + 'static> CallExecutor<H> {
                     let _ = executed.discard();
                     out
                 } else {
-                    let out = encode_outcome(
+                    let mut out = encode_outcome(
                         executed.result(),
                         executed.account_changes(),
                         effective_gas_price,
                         blob_gas_used,
                         blob_gas_price,
                     );
+                    // Before anything is committed: a lack of memory must not come after.
+                    out.reserve_exact(room);
                     if commit {
                         for c in executed.account_changes() {
                             commit_account(&mut self.writer, &c);
@@ -544,6 +555,9 @@ impl<H: HostDb + Clone + 'static> CallExecutor<H> {
             }
         };
         blob.extend_from_slice(&recorded);
+        if let Some(r) = trace {
+            encode_trace(&mut blob, &r);
+        }
         blob
     }
 }
@@ -554,6 +568,9 @@ fn finish(req: &CallRequest, mut blob: Vec<u8>) -> Vec<u8> {
     }
     if req.records_frames() {
         encode_recorded_frames(&mut blob, &FrameRecorder::default());
+    }
+    if let Some(trace) = req.trace {
+        encode_trace(&mut blob, &TraceRecorder::new(trace));
     }
     blob
 }

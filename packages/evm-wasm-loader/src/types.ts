@@ -1,3 +1,4 @@
+import type {RecordedTrace, TraceOptions} from './trace.js';
 import type {SpecInput} from './spec.js';
 
 /**
@@ -278,6 +279,15 @@ export interface ExecuteOptions {
 	 * artifact is refused rather than returning a silently empty list.
 	 */
 	recordFrames?: boolean;
+
+	/**
+	 * Record what a debugger shows (steps, jumps, calls, logs), and return it as
+	 * {@link Outcome.recordedTrace}, to be read with `readTrace`. Off unless set.
+	 *
+	 * All that is said of {@link recordFrames} holds for it: it observes, on
+	 * `evm2.wasm` only (outcome format 7), and is meant for {@link Evm.sibling}.
+	 */
+	recordTrace?: TraceOptions;
 }
 
 /** One emitted log, in emission order. */
@@ -394,6 +404,8 @@ export interface Outcome {
 	 * that remain always hold the path to the last one entered.
 	 */
 	recordedFramesDropped?: number;
+	/** Present exactly when `recordTrace` was set. */
+	recordedTrace?: RecordedTrace;
 }
 
 /** One call or create, as recorded by `recordFrames`. */

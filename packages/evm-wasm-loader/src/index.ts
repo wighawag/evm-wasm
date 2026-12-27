@@ -38,6 +38,16 @@ export type {DecodeOptions} from './outcome.js';
 export {encodeRequest, Flags, SIMULATION_FLAGS} from './request.js';
 export type {RequestDefaults} from './request.js';
 
+export {readTrace} from './trace.js';
+export type {
+	RecordedTrace,
+	TraceEnter,
+	TraceExit,
+	TraceOptions,
+	TraceStep,
+	TraceVisitor,
+} from './trace.js';
+
 export type {
 	AccessListEntry,
 	AccountChange,
