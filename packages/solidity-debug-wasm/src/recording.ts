@@ -319,13 +319,13 @@ export function recordingOf(transaction: TracedTransaction): Uint8Array {
 		const {last, memory, call, isCreation} = running[running.length - 1];
 		const halts = last?.op === 'RETURN' || last?.op === 'REVERT';
 		const output = () => {
-			if (call?.output !== undefined) return toBytes(call.output);
+			const size = halts ? sized(last.stack?.at(-2)) : 0;
+			const said = call?.output && toBytes(call.output);
+			// Besu says that a call that reverted gave nothing, whatever it gave
+			const isLeftOut = said?.length === 0 && size > 0;
+			if (said && !(isLeftOut && last?.memory?.length)) return said;
 			if (halts && last.memory)
-				return slice(
-					memory,
-					sized(last.stack?.at(-1)),
-					sized(last.stack?.at(-2)),
-				);
+				return slice(memory, sized(last.stack?.at(-1)), size);
 			// a creation that worked gives its caller no data
 			return isCreation && isSuccess
 				? new Uint8Array()
@@ -345,8 +345,9 @@ export function recordingOf(transaction: TracedTransaction): Uint8Array {
 		...calls,
 		type: to === null ? 'CREATE' : 'CALL',
 		// the node says it apart from the steps
-		...(returnValue !== undefined && {
-			output: `0x${digits(returnValue)}` as Hex,
+		...((digits(returnValue ?? '') ||
+			(returnValue !== undefined && !calls?.output)) && {
+			output: `0x${digits(returnValue ?? '')}` as Hex,
 		}),
 	};
 	const target = to ?? created ?? calls?.to ?? '0x';

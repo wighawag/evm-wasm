@@ -173,6 +173,34 @@ describe('what a node leaves out', () => {
 	const openedWith = async (change: (answer: any, config: any) => unknown) =>
 		openSession(await fromNode(changing(change), node.failed), {wasm, sources});
 
+	// as Besu 26.12 does: `returnValue` is `0x` for what reverted, and no step has its
+	// `returnData`
+	const likeBesu = (answer: any) => {
+		if (!answer.structLogs) return answer;
+		answer.returnValue = '0x';
+		for (const step of answer.structLogs) delete step.returnData;
+		return answer;
+	};
+	const without = (call: any): any => {
+		delete call.output;
+		call.calls?.forEach(without);
+		return call;
+	};
+	it.each([
+		['from its list of calls', (answer: any) => answer],
+		[
+			'from the memory of the step that reverted',
+			(answer: any) => (answer.structLogs ? answer : without(answer)),
+		],
+	])('finds why it reverted %s', async (_, change) => {
+		const session = await openedWith((answer) => change(likeBesu(answer)));
+		expect(session.failure).toMatchObject({
+			error: 'Vault: too much',
+			address: node.vault,
+		});
+		session.close();
+	});
+
 	it('takes a REVERT that has an error for what it is', async () => {
 		const session = await openedWith((answer) => {
 			for (const log of answer.structLogs ?? [])
