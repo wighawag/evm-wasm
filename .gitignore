@@ -7,6 +7,7 @@ node_modules/
 # Rust build output
 crates/target/
 crates-evm2/target/
+crates-solidity-debug/target/
 
 # Intermediate pre-wasm-opt artifact. The OPTIMISED `revm.wasm` IS committed on
 # purpose (docs/adr/0003-commit-the-wasm.md); this is only the input to wasm-opt.

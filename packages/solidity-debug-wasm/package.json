@@ -1,0 +1,78 @@
+{
+	"name": "solidity-debug-wasm",
+	"version": "0.0.0",
+	"description": "UNOFFICIAL binding: SolDB's crates (Walnut, MIT) compiled to WebAssembly. Steps through a recorded Ethereum transaction in its Solidity source, with variables, in a browser or in Node.",
+	"license": "MIT",
+	"author": "wighawag",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/wighawag/evm-wasm.git",
+		"directory": "packages/solidity-debug-wasm"
+	},
+	"homepage": "https://github.com/wighawag/evm-wasm/tree/main/packages/solidity-debug-wasm#readme",
+	"bugs": {
+		"url": "https://github.com/wighawag/evm-wasm/issues"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"type": "module",
+	"exports": {
+		".": {
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./sources": {
+			"types": "./dist/sources.d.ts",
+			"default": "./dist/sources.js"
+		},
+		"./files": {
+			"types": "./dist/files.d.ts",
+			"default": "./dist/files.js"
+		},
+		"./wasm-url": {
+			"types": "./dist/wasm-url.d.ts",
+			"default": "./dist/wasm-url.js"
+		},
+		"./solidity_debug.wasm": "./wasm/solidity_debug.wasm",
+		"./package.json": "./package.json"
+	},
+	"bin": {
+		"solidity-debug-sources": "dist/cli.js"
+	},
+	"files": [
+		"dist",
+		"src",
+		"wasm/solidity_debug.wasm",
+		"NOTICE"
+	],
+	"keywords": [
+		"solidity",
+		"debugger",
+		"ethereum",
+		"evm",
+		"source-map",
+		"wasm",
+		"webassembly"
+	],
+	"devDependencies": {
+		"@playwright/test": "^1.50.0",
+		"@types/node": "^25.2.0",
+		"as-soon": "^0.1.5",
+		"esbuild": "^0.28.0",
+		"evm2-wasm": "workspace:^",
+		"playwright-browser-harness": "^0.3.0",
+		"typescript": "^5.3.3",
+		"viem": "^2.45.0",
+		"vite": "^8.2.0",
+		"vitest": "^4.0.18"
+	},
+	"scripts": {
+		"build": "tsc",
+		"dev": "as-soon -w src pnpm build",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"test:values": "vitest run --config vitest.values.config.ts",
+		"test:browser": "playwright test"
+	}
+}

@@ -18,6 +18,8 @@ This repository publishes three packages:
 
 The two engines are interchangeable: same options, same outcomes, same gas on everything tested here. `revm-wasm` is the default choice. See [ADR 0008](docs/adr/0008-evm2-wasm-and-a-shared-loader.md) for why evm2 is a separate package.
 
+[`solidity-debug-wasm`](packages/solidity-debug-wasm/README.md) is not an engine: it steps through a recorded transaction in its Solidity source, with its variables.
+
 ## What you get
 
 - One prebuilt `.wasm` (420 KB gzipped) in the published tarball. No Rust, ever, in your project or your CI.
@@ -249,6 +251,7 @@ rustup target add wasm32-unknown-unknown --toolchain 1.91.1
 
 pnpm build:wasm          # -> packages/revm-wasm/wasm/revm.wasm
 pnpm build:wasm:evm2     # -> packages/evm2-wasm/wasm/evm2.wasm (needs rustc 1.100.1 instead)
+pnpm build:wasm:solidity-debug  # -> packages/solidity-debug-wasm/wasm/solidity_debug.wasm (rustc 1.100.1)
 pnpm measure:size
 pnpm measure:tracer      # prices a future capability; see ADR 0004
 ```

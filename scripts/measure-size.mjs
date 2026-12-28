@@ -79,3 +79,27 @@ console.log(`raw    ${evm2.raw}`);
 console.log(`gzip   ${evm2.gzip}`);
 console.log(`brotli ${evm2.brotli}`);
 console.log('wrote measurements/evm2-size.json');
+
+const DEBUG = join(
+	ROOT,
+	'packages',
+	'solidity-debug-wasm',
+	'wasm',
+	'solidity_debug.wasm',
+);
+const debug = {
+	measuredAt: new Date().toISOString(),
+	artifact: 'packages/solidity-debug-wasm/wasm/solidity_debug.wasm',
+	raw: statSync(DEBUG).size,
+	gzip: gz(DEBUG),
+	brotli: br(readFileSync(DEBUG)),
+};
+writeFileSync(
+	join(ROOT, 'measurements', 'solidity-debug-size.json'),
+	JSON.stringify(debug, null, 2) + '\n',
+);
+console.log('solidity_debug.wasm');
+console.log(`raw    ${debug.raw}`);
+console.log(`gzip   ${debug.gzip}`);
+console.log(`brotli ${debug.brotli}`);
+console.log('wrote measurements/solidity-debug-size.json');

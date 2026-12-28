@@ -39,6 +39,24 @@ jobs:
       - run: pnpm --filter revm-wasm exec playwright install --with-deps chromium webkit
       - run: pnpm test:browser
 
+  # What solidity-debug-wasm shows of random contracts, against what those contracts
+  # say themselves, on solc 0.8.20 to 0.9.0. A wrong value is worse than none.
+  solidity-values:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: /tmp/solidity-debug-wasm-solc
+          key: solc-${{ hashFiles('packages/solidity-debug-wasm/test/values/solc.ts') }}
+      - run: pnpm --filter solidity-debug-wasm test:values
+
   # Rebuilds the wasm from source on the PINNED toolchain and checks that the
   # rebuilt artifact still passes the behavioural corpus.
   #
@@ -61,6 +79,9 @@ jobs:
           - engine: evm2
             toolchain: '1.100.1'
             workspace: crates-evm2
+          - engine: solidity-debug
+            toolchain: '1.100.1'
+            workspace: crates-solidity-debug
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
@@ -82,10 +103,16 @@ jobs:
           echo "/tmp/binaryen-version_131/bin" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
       - run: wasm-opt --version
-      - run: pnpm build:wasm --engine ${{ matrix.engine }}
+      - if: matrix.engine != 'solidity-debug'
+        run: pnpm build:wasm --engine ${{ matrix.engine }}
+      - if: matrix.engine == 'solidity-debug'
+        run: pnpm build:wasm:solidity-debug
+      - if: matrix.engine == 'solidity-debug'
+        run: cargo test --release
+        working-directory: crates-solidity-debug
       - name: The rebuilt artifact must still match native revm
         run: pnpm test
       - name: Report the size delta against the committed artifact
         run: |
-          git diff --stat -- packages/${{ matrix.engine }}-wasm/wasm/${{ matrix.engine }}.wasm || true
+          git diff --stat -- packages/${{ matrix.engine }}-wasm/wasm || true
           node scripts/measure-size.mjs
