@@ -121,18 +121,39 @@ export function looksLike(
 	return found?.name;
 }
 
+/**
+ * What a source map says of each instruction: the place, with the file itself and not the
+ * number a build gave it, and the kind of its jump. A build that has other files too, such
+ * as the tests, numbers them in another way.
+ *
+ * Where the compiler wrote the code itself there is no file, and no place is shown. Its
+ * text has numbers of the build in it, so places in it differ for no reason.
+ */
+function saidBy({compilation, code}: Match): string {
+	const files = new Map<string, string>();
+	for (const [id, file] of Object.entries(compilation.files))
+		files.set(id, JSON.stringify(file));
+	const now = ['', '', '', '', ''];
+	return code.sourceMap
+		.split(';')
+		.map((entry) => {
+			// what is left out is as it was before
+			entry.split(':').forEach((field, index) => {
+				if (field) now[index] = field;
+			});
+			const [start, length, id, jump] = now;
+			const file = files.get(id);
+			return file ? `${start}:${length}:${file}:${jump}` : jump;
+		})
+		.join(';');
+}
+
 /** Two builds may hold one contract twice. */
 function saysTheSame(a: Match, b: Match): boolean {
-	// only the files its code is from: another build may have others too
-	const files = ({compilation, code}: Match) =>
-		JSON.stringify(
-			[...filesOf(code.sourceMap)].map((id) => compilation.files[id]),
-		);
 	return (
 		a.contract.name === b.contract.name &&
 		a.contract.path === b.contract.path &&
-		a.code.sourceMap === b.code.sourceMap &&
-		files(a) === files(b)
+		saidBy(a) === saidBy(b)
 	);
 }
 

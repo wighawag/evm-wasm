@@ -19,7 +19,11 @@ import {
 	writeSources,
 } from '../src/files.js';
 import {findContract} from '../src/match.js';
-import type {CompilerSettings, SoliditySources} from '../src/sources.js';
+import {
+	mergeSources,
+	type CompilerSettings,
+	type SoliditySources,
+} from '../src/sources.js';
 
 const made: string[] = [];
 afterAll(() => made.forEach((folder) => rmSync(folder, {recursive: true})));
@@ -100,6 +104,52 @@ describe('Hardhat 3', () => {
 		expect(findContract(sources, '6002', false)).toHaveProperty('contract');
 		expect(findContract(sources, '6001', false)).toBe('none');
 		expect(readProject({root})).toEqual(sources);
+	});
+
+	it('takes a contract that two builds hold for one, whatever number they give its file', () => {
+		// one with the tests, which come first, and one without
+		const build = (
+			id: number,
+			map: string,
+			text = 'contract A {}',
+		): SoliditySources => ({
+			format: 'solidity-debug-sources',
+			version: 1,
+			texts: [text],
+			compilations: [
+				{
+					compiler: 'solc',
+					version: '0.8.28',
+					settings: {},
+					files: {
+						...(id > 0 && {0: ['test/A.t.sol'] as [string]}),
+						[id]: ['src/A.sol', 0],
+					},
+					contracts: [
+						{
+							path: 'src/A.sol',
+							name: 'A',
+							abi: [],
+							deployed: {object: '6001', sourceMap: map},
+						},
+					],
+				},
+			],
+		});
+		const found = (...builds: SoliditySources[]) =>
+			findContract(mergeSources(builds), '6001', false);
+		// what the compiler wrote itself has the number after the last, and other places
+		const [one, other] = [
+			'0:9:1:-:0;5:1;;0:0:2;1:1:-1',
+			'0:9:0:-:0;5:1;;7:3:1;1:1:-1',
+		];
+		expect(found(build(1, one), build(0, other))).toHaveProperty('contract');
+		expect(found(build(1, one), build(0, other, 'contract B {}'))).toBe(
+			'several',
+		);
+		expect(found(build(1, one), build(0, other.replace(';5:1', ';6:1')))).toBe(
+			'several',
+		);
 	});
 
 	it('is nothing without a build', () => {
