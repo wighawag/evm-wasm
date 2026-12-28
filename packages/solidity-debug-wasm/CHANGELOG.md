@@ -1,5 +1,11 @@
 # solidity-debug-wasm
 
+## 0.1.1
+
+### Patch Changes
+
+- 88867a6: A reverted transaction traced by Besu says why it reverted. Besu leaves that out of the trace, and it was shown as "it reverted, and did not say why".
+
 ## 0.1.0
 
 ### Minor Changes
