@@ -1,6 +1,6 @@
 {
 	"name": "solidity-debug-wasm",
-	"version": "0.1.1",
+	"version": "0.2.0",
 	"description": "UNOFFICIAL binding: SolDB's crates (Walnut, MIT) compiled to WebAssembly. Steps through a recorded Ethereum transaction in its Solidity source, with variables, in a browser or in Node.",
 	"license": "MIT",
 	"author": "wighawag",
