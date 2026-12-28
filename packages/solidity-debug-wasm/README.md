@@ -60,6 +60,8 @@ solidity-debug-sources --root contracts --output src/generated/solidity-debug
 
 reads what Hardhat or forge compiled, and writes `sources.json` and a module that loads it. **A production build by Vite has none of it**, unless you pass `--in-production`: the module reads `import.meta.env.DEV`, which Vite sets from `NODE_ENV` (a build with `NODE_ENV=test` counts as development). That is tested with Vite alone. Another bundler may still write the file out, unused, so look for it in what you publish. With `--watch` it writes them again each time something is compiled. When a contract that ran is not the one the sources are of, the debugger says that they look older or newer.
 
+For contracts that are deployed, `--deployments deployments/sepolia` reads the records of rocketh or hardhat-deploy in place of the project, or `readDeployments` of `solidity-debug-wasm/deployments` does. They are of the code that is there, whatever the project has become since, and proxies that came compiled in a package are among them. A record has the metadata of the contract and no source map, so it is compiled again, with the official build of solc it names, which is downloaded once and checked. What comes out must be the code that was deployed, or it is left out with a warning.
+
 It warns when a debugger will not be able to show something, and says what to change. `solidity-debug-wasm/files` has the same as functions, for Node.
 
 `solidity-debug-wasm/sources` makes the same format in a browser: `sourcesOfSolc`, `sourcesOfHardhat`, `sourcesOfForge`, `sourcesOfSourcify`, and `mergeSources`.

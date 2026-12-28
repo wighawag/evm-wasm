@@ -30,6 +30,10 @@
 			"types": "./dist/files.d.ts",
 			"default": "./dist/files.js"
 		},
+		"./deployments": {
+			"types": "./dist/deployments.d.ts",
+			"default": "./dist/deployments.js"
+		},
 		"./wasm-url": {
 			"types": "./dist/wasm-url.d.ts",
 			"default": "./dist/wasm-url.js"
